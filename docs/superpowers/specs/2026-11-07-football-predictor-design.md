@@ -1,0 +1,244 @@
+# Football Predictor: design
+
+Date: 2026-11-07
+Status: ready for owner review
+Supersedes `docs/architecture.md` where they differ.
+
+Marking used below:
+- **(owner)**: decided by the owner in conversation.
+- **(design call)**: decided during design. The owner has seen it but did not choose it; a builder may revisit it with good reason.
+
+## 1. Intent
+
+The owner bets on football with Nigerian bookmakers (Bet9ja, SportyBet, 1xBet, Betpawa). They want
+their own app that, before they bet, shows a probability for many markets on each upcoming match,
+explains each number in plain words, and turns the selections they pick into a slip they can enter at
+their bookmaker. They want to know, after a month of use, whether its predictions hold up, and how
+they compare with Forebet, which they currently trust.
+
+Reference apps the owner pointed to: PuntrrAi (predictions plus booking codes for Nigerian bookmakers) and
+Statz (team-level projections for corners, fouls and cards). Neither can be used as a data source:
+Statz's terms forbid scraping and automated access and it has no public API; PuntrrAi has no public API.
+
+## 2. Users and setting
+
+- One user: the owner. Not a public app, not a paid tips channel. **(owner)**
+- Runs on the owner's Windows PC. The phone opens it in a browser over the home Wi-Fi, as long as the
+  PC is on. **(owner)**
+- The web app listens on the home network only, behind a simple PIN so others on the same Wi-Fi can't
+  use it. **(design call)**
+- Already on the PC: Python 3.12, uv 0.13, Node 24, git 2.55.
+
+## 3. Goals
+
+1. Probabilities for these markets on each upcoming match **(owner)**:
+   - 1X2 and double chance (1X, X2)
+   - Over/under 1.5 and 2.5 goals
+   - Both teams to score
+   - Corners
+   - Total fouls committed
+   - Red cards
+   - Woodwork (shots hitting the post or bar)
+2. Coverage: every league the free sources reach, plus the Champions League and Europa League. **(owner)**
+3. Every prediction carries a short plain-language reason built from real numbers. **(owner: "close with human understanding")**
+4. A slip builder whose output can be typed into Bet9ja, SportyBet, 1xBet or Betpawa. **(owner)**
+5. A report card that lets the owner judge the app after a one-month test, including against Forebet. **(owner)**
+6. One plug-in point for data sources, so a paid provider can be added later without a rewrite. **(owner: the "back door")**
+
+## 4. Non-goals (first version)
+
+- Automatic bookmaker booking codes. No public API from these bookmakers is known; creating codes
+  through their private systems may break their terms. **(design call)**
+- Paid data. **(owner)**
+- Other users, accounts, payments, App Store or Play Store apps. **(owner)**
+- Use away from home. That would mean exposing the app to the internet; revisit later. **(owner: "start with my PC")**
+- Placing bets or touching bookmaker accounts in any way.
+- Copying predictions or data from Forebet, Statz, PuntrrAi or tip channels. **(design call, owner agreed)**
+
+## 5. Anti-goals (failure even if it works)
+
+- Calling anything a "sure win", or showing probabilities as certainties.
+- Hiding how unlikely a long accumulator is.
+- Using data from sources whose terms forbid it.
+- Predictions that use information not available before kickoff (leakage makes the report card lie).
+
+## 6. Success: the one-month test
+
+The owner will judge the app after a month of real use. **(owner)** The report card must make that
+judgement possible:
+- Calibration per market: picks rated ~60% come true ~60% of the time, ~70% about 70%, and so on.
+- Our model and Forebet side by side, scored on the same matches.
+- The owner's own "I disagree" calls, scored.
+- Pretend profit and loss: flat 1-unit stakes on picks the app flagged as value, using the odds the
+  owner typed in. No real money involved. **(design call)**
+
+## 7. Constraints
+
+- Free data only for now. **(owner)**
+- Only sources whose terms allow automated use. No scraping of sites that forbid it.
+- Point-in-time rule: a prediction may only use data available before kickoff. A prediction is frozen
+  when issued and never edited afterwards.
+- API keys live in `.env` (gitignored), read through one config function; `.env.example` holds
+  empty keys only. Keys never appear in code, logs or commits.
+- Windows, Python 3.12, uv. Timestamps stored in UTC.
+- Tests for every module (pytest; vitest for the frontend).
+
+## 8. Data
+
+### 8.1 Sources (verified 2026-11-07 unless marked)
+
+| Source | Provides | Access | Role |
+|---|---|---|---|
+| football-data.co.uk, main leagues | Per match: results, half-time, shots, shots on target, fouls, corners, yellows, reds, referee; xG from 2026/27 (`HxG`, `AxG`); odds for 1X2, O/U 2.5, Asian handicap, with closing odds | Free CSV, `https://www.football-data.co.uk/mmz4281/{yyYY}/{code}.csv` | Main history and stats |
+| football-data.co.uk, extra leagues | Results plus closing 1X2 odds only | Free CSV, `https://www.football-data.co.uk/new/{CODE}.csv` | Goal markets for 16 more countries |
+| football-data.co.uk fixtures | Upcoming fixtures for the main leagues, with odds; referee column present but often blank | Free CSV, `https://www.football-data.co.uk/fixtures.csv` | Upcoming league fixtures |
+| football-data.org | Champions League fixtures and results (12 free competitions in all) | Free key; third parties report 10 calls/min and delayed scores (not verified) | Current Champions League |
+| openfootball `champions-league` | Champions League history 2011-12 to 2025-26; Europa League history to 2024-25. No 2026-27 folder; last update 2026-07-02 | Public domain, Football.TXT text files on GitHub | Cup history for comparing leagues |
+| StatsBomb open data | Event data with shot outcome "Post", selected competitions only | Free, attribution required | Woodwork rate per shot |
+| TheSportsDB | Current-season Europa League fixtures and scores, by round (league id 4481). Verified 2026-11-07: matchday 4 results (e.g. Crystal Palace 1-1 Hoffenheim, 2026-11-05) and matchday 5 fixtures (2026-11-26), 18 matches each | Public free key `123`, 30 requests/min, no sign-up. `eventsround.php` works but isn't in their docs; `eventsseason.php` is capped at 15 events on the free key. Terms page was down when checked; read it before relying on this source | Current Europa League (first choice) |
+| API-Football | Most leagues and cups, fixtures, statistics, referees | Free key, 100 requests/day. Whether the free plan covers the current season is **not verified** | Europa League fallback |
+
+Facts the builder must not rediscover:
+- The notes for football-data.co.uk define woodwork columns (`HHW`, `AHW`), but the 2025/26 and 2026/27 files don't include them.
+- France 2nd division, Belgium 1st and Greece 1st report free kicks conceded instead of fouls (the site's notes).
+- The free files carry no bookmaker odds for O/U 1.5, BTTS, corners, fouls, cards or woodwork.
+
+### 8.2 Coverage tiers (design call)
+
+A market is shown only where the data to predict it exists. The app never shows a number it cannot back.
+
+| Tier | Competitions | Markets |
+|---|---|---|
+| 1 | The 22 football-data.co.uk main divisions: E0 E1 E2 E3 EC, SC0 SC1 SC2 SC3, D1 D2, I1 I2, SP1 SP2, F1 F2, N1, B1, P1, T1, G1 | All markets, where the per-division columns exist (builder checks each division) |
+| 2 | The 16 extra countries: Argentina, Austria, Brazil, China, Denmark, Finland, Ireland, Japan, Mexico, Norway, Poland, Romania, Russia, Sweden, Switzerland, USA | Goal markets only (1X2, double chance, O/U, BTTS) |
+| 3 | Champions League, Europa League | Goal markets for all teams. Corners, fouls and cards only for teams whose domestic league is tier 1, using their domestic tendencies |
+
+Not covered by any free source found: other countries, including Nigeria's NPFL. Those wait for a paid source.
+
+### 8.3 The plug-in point for data sources (owner asked; shape is a design call)
+
+- Each source is one adapter implementing a common interface: fetch matches for a competition and
+  season, fetch fixtures in a date range, and declare its capabilities (which competitions, which
+  stats, whether it needs a key).
+- Every adapter returns the same canonical match and fixture tables (8.4). Nothing downstream knows which source a row came from, apart from a `source` column.
+- Sources are switched on in one config file, with a priority order for when two sources cover the same match.
+- Adding a paid provider later means one new adapter, one key in `.env` and one config line.
+
+### 8.4 Storage (design call)
+
+- SQLite, one file at `data/football.db` (path already in `src/fpred/config.py`).
+- Raw downloads saved untouched under `data/raw/{source}/...` with their download time; the database can be rebuilt from them.
+- Loaders are idempotent: one row per (competition, season, kickoff date, home team, away team).
+- Teams have one canonical ID plus an alias table. Names that don't match go to an "unmatched names" list the owner or builder resolves; nothing is guessed silently.
+- Separate tables for matches, match stats, odds, referees, fixtures, predictions (frozen), outcomes,
+  user-entered odds, Forebet picks and the owner's "disagree" flags.
+- Quality checks run after each load: duplicates, missing stats, impossible values (e.g. shots on target > shots).
+
+## 9. Prediction
+
+### 9.1 Models (design call)
+
+| Market | Method |
+|---|---|
+| 1X2, double chance, O/U 1.5 and 2.5, BTTS | Dixon-Coles goals model (attack and defence strengths, home advantage, time decay) producing a score grid; every goal market is a sum over that grid, so they never contradict each other |
+| Corners | Negative binomial per team per match (corners won and conceded, home/away); total corners from combining both teams |
+| Fouls | Negative binomial per team plus a referee multiplier, shrunk toward neutral when the referee has few games |
+| Red cards | Probability of at least one red: league base rate times a shrunk referee multiplier |
+| Woodwork | Probability of at least one hit: woodwork rate per shot (from StatsBomb) times expected total shots. Always labelled experimental |
+
+- Cup matches between leagues need league-strength offsets. Estimate them from European cup history
+  (openfootball, plus football-data.org for the current Champions League). The method is the builder's choice.
+- Teams from leagues without data (e.g. some Champions League clubs) get a fallback rating from cup
+  history alone and a visible "less data" marker.
+- Lines to show: corners 7.5 to 12.5, fouls around each league's typical total (builder picks the range),
+  red card yes/no, woodwork yes/no. **(design call)**
+
+### 9.2 Evaluation
+
+- Walk-forward replay: fit on the past, predict the next round, move forward. Never fit on the matches being scored.
+- Metrics: log loss, Brier score, and calibration by probability bucket, per market.
+- Benchmark: market-implied probabilities (with margin removed) from the football-data.co.uk odds,
+  where they exist (1X2, O/U 2.5).
+- Apply calibration correction per market only if replay shows systematic miscalibration.
+
+### 9.3 Reasons ("why")
+
+- Built from templates filled with the actual numbers that drove the prediction, 2 or 3 per market.
+  Example: "Home side scored in 9 of their last 10 home games; away side concedes 1.8 a game."
+- No language model writes them, so every number is real and checkable. **(design call)**
+- Reasons obey the point-in-time rule like everything else.
+
+## 10. Product
+
+### 10.1 Screens
+
+1. **Fixtures:** upcoming matches by date, filter by competition, search by team.
+2. **Match:** one card per market group (match result and double chance, goals, corners, fouls and
+   cards, woodwork). Each card shows the chances, a bar for 1X2, and its plain "why" underneath, visible
+   without tapping. **(owner chose this layout, mockup A, over the compact table)** Inside each card, every
+   line also shows fair odds (1 / chance), a small box for the owner's bookmaker odds, and a value badge
+   once odds are entered, plus an "add to slip" button. **(design call: keeps the value check from mockup B)**
+   Experimental markets carry a label.
+3. **Slip:** the chosen selections, the real chance the whole slip wins (also as "about 1 in N"), the
+   slip's fair odds next to the bookmaker's total odds, and a copy button that produces text like
+   "Arsenal v Chelsea: Over 2.5".
+4. **Report card:** the month view described in section 6. Entry forms for Forebet picks and "disagree" flags.
+5. **Data status:** last successful update per source, unmatched team names, and gaps.
+
+Phone-first layout. Times shown in the PC's local time zone.
+
+### 10.2 Slip maths (design call)
+
+- Selections from different matches: multiply (treated as independent).
+- Goal-market selections in the same match: computed jointly from that match's score grid, so linked
+  outcomes (e.g. Over 2.5 and BTTS) are priced correctly.
+- Same-match selections across market types (e.g. corners with goals): multiplied, with a visible "approximate" note.
+
+### 10.3 Value check
+
+Value = chance × bookmaker odds − 1, using odds the owner types in. Green only above a small margin
+that covers model error (builder sets it from replay results).
+
+### 10.4 Daily job
+
+Windows Task Scheduler runs one command each day: refresh sources, update the database, predict the
+next 7 days, settle finished matches. If the PC was off, the next run catches up.
+
+## 11. Build order (design call)
+
+1. Premier League history and data checks. (Project skeleton already exists: uv project `fpred`, `src/fpred/config.py`, 4 passing tests.)
+2. Replay and scoring system, with bookmaker benchmarks.
+3. Goals model for the Premier League.
+4. Corners and fouls, then red cards and woodwork.
+5. Fixtures, daily job and frozen predictions.
+6. API (FastAPI) and phone web app (React, TypeScript, Vite): fixtures, match, slip.
+7. Report card, Forebet entry, "disagree" flags. This must be ready before the one-month test starts.
+8. The other 21 tier-1 divisions.
+9. Champions League and Europa League.
+10. Tier-2 countries.
+
+Tech stack: Python 3.12 and uv, pandas, numpy, scipy, statsmodels, SQLite, FastAPI, React with
+TypeScript and Vite, pytest, vitest.
+
+## 12. Owner questions
+
+- **Resolved: where the app is used.** On the PC, and on the phone over the home Wi-Fi while the PC is on. **(owner)**
+- **Resolved: current-season Europa League without typing.** The owner said typing 18 scores per matchday
+  is too much. Chain of sources, tried in order **(design call)**:
+  1. TheSportsDB free API (verified working 2026-11-07; read its terms first; it is community-maintained,
+     so scores can arrive late).
+  2. API-Football free key, if TheSportsDB stops working and the free plan covers the current season.
+  3. A paste box: the owner copies a fixtures or results list from any site by hand and pastes it once;
+     the app reads it, matches team names, and shows a preview to confirm. No typing match by match.
+- **Declined: mirroring Forebet.** The owner suggested mirroring Forebet's stats. Not done: Forebet blocks
+  automated access, its operator (Fore Creations EOOD, Bulgaria) is covered by EU database rights,
+  and a mirror would break whenever the blocking changes. Typing facts read from Forebet by hand is fine.
+- The Champions League needs a free football-data.org key (owner signs up at build step 9).
+
+## 13. Left to the builder
+
+- Module layout inside `src/fpred/`, database schema details, adapter interface signatures.
+- Dixon-Coles time-decay and fitting details; how league-strength offsets are estimated.
+- Exact line ranges for fouls; the value margin; calibration method if needed.
+- How many seasons of history to load (aim for 10 where available).
+- Frontend component structure and styling.

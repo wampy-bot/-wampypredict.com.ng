@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Secrets: never commit. Keys go in .env; .env.example holds empty keys only.
+.env
+
+# Downloaded and generated data: rebuildable, so not committed
+data/
+
+# Brainstorming mockups (local only)
+.superpowers/
+
+# Frontend (added in Milestone 8)
+node_modules/
+
+# Editors and OS
+.vscode/
+.idea/
+Thumbs.db
