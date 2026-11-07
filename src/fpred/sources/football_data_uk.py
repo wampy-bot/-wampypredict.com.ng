@@ -1,0 +1,119 @@
+"""football-data.co.uk: free CSV files of results, match stats and odds.
+
+Kickoff times in these files are UK local time (Europe/London) and are converted to UTC.
+"""
+
+from __future__ import annotations
+
+import io
+from datetime import date
+
+import pandas as pd
+
+from fpred.sources.base import CANONICAL_MATCH_COLUMNS, INT_COLUMNS, SourceError
+
+SOURCE_NAME = "football_data_uk"
+BASE_URL = "https://www.football-data.co.uk/mmz4281"
+UK_TZ = "Europe/London"
+
+# canonical column -> football-data.co.uk column
+_COLUMN_MAP: dict[str, str] = {
+    "home_team": "HomeTeam",
+    "away_team": "AwayTeam",
+    "home_goals": "FTHG",
+    "away_goals": "FTAG",
+    "ht_home_goals": "HTHG",
+    "ht_away_goals": "HTAG",
+    "home_shots": "HS",
+    "away_shots": "AS",
+    "home_sot": "HST",
+    "away_sot": "AST",
+    "home_fouls": "HF",
+    "away_fouls": "AF",
+    "home_corners": "HC",
+    "away_corners": "AC",
+    "home_yellows": "HY",
+    "away_yellows": "AY",
+    "home_reds": "HR",
+    "away_reds": "AR",
+    "referee": "Referee",
+    "home_xg": "HxG",
+    "away_xg": "AxG",
+}
+_FLOAT_COLUMNS = ("home_xg", "away_xg")
+
+
+def season_code(season_start: int) -> str:
+    """2025 -> "2526", the code used in football-data.co.uk URLs."""
+    return f"{season_start % 100:02d}{(season_start + 1) % 100:02d}"
+
+
+def season_label(season_start: int) -> str:
+    """2025 -> "2025-26"."""
+    return f"{season_start}-{(season_start + 1) % 100:02d}"
+
+
+def current_season_start(today: date) -> int:
+    """European seasons start in July or later; before July we are still in last year's season."""
+    return today.year if today.month >= 7 else today.year - 1
+
+
+def match_url(competition: str, season_start: int) -> str:
+    return f"{BASE_URL}/{season_code(season_start)}/{competition}.csv"
+
+
+def _decode(content: bytes) -> str:
+    try:
+        return content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return content.decode("cp1252")
+
+
+def _parse_dates(raw: pd.Series) -> pd.Series:
+    """Dates are dd/mm/yyyy in recent files and dd/mm/yy in older ones."""
+    four = pd.to_datetime(raw, format="%d/%m/%Y", errors="coerce")
+    two = pd.to_datetime(raw, format="%d/%m/%y", errors="coerce")
+    parsed = four.fillna(two)
+    bad = raw[parsed.isna()]
+    if not bad.empty:
+        raise SourceError(f"unreadable dates in football-data.co.uk file: {list(bad.head(3))}")
+    return parsed
+
+
+def _kickoffs_utc(dates: pd.Series, times: pd.Series | None) -> pd.Series:
+    """UK local kickoff times -> "YYYY-MM-DDTHH:MM:SSZ", or None where there is no time."""
+    if times is None:
+        return pd.Series([None] * len(dates), index=dates.index, dtype=object)
+    local = pd.to_datetime(
+        dates.dt.strftime("%Y-%m-%d") + " " + times.str.strip(),
+        format="%Y-%m-%d %H:%M",
+        errors="coerce",
+    )
+    utc = local.dt.tz_localize(UK_TZ).dt.tz_convert("UTC").dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return pd.Series(
+        [v if isinstance(v, str) else None for v in utc], index=dates.index, dtype=object
+    )
+
+
+def parse_matches_csv(content: bytes, competition: str, season_start: int) -> pd.DataFrame:
+    """Turn one football-data.co.uk season file into the canonical match table."""
+    raw = pd.read_csv(io.StringIO(_decode(content)), dtype=str)
+    raw = raw[raw["HomeTeam"].notna() & raw["HomeTeam"].str.strip().ne("")]
+    raw = raw.reset_index(drop=True)
+
+    dates = _parse_dates(raw["Date"])
+    out: dict[str, pd.Series] = {
+        "competition": pd.Series([competition] * len(raw), dtype=object),
+        "season": pd.Series([season_label(season_start)] * len(raw), dtype=object),
+        "match_date": dates.dt.strftime("%Y-%m-%d").astype(object),
+        "kickoff_utc": _kickoffs_utc(dates, raw["Time"] if "Time" in raw else None),
+    }
+    for column, source_column in _COLUMN_MAP.items():
+        values = raw[source_column] if source_column in raw else pd.Series([None] * len(raw))
+        if column in INT_COLUMNS:
+            out[column] = pd.to_numeric(values, errors="coerce").astype("Int64")
+        elif column in _FLOAT_COLUMNS:
+            out[column] = pd.to_numeric(values, errors="coerce").astype(float)
+        else:
+            out[column] = values.str.strip().astype(object) if values.notna().any() else values
+    return pd.DataFrame({c: out[c].reset_index(drop=True) for c in CANONICAL_MATCH_COLUMNS})
