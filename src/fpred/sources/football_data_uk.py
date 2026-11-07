@@ -6,11 +6,22 @@ Kickoff times in these files are UK local time (Europe/London) and are converted
 from __future__ import annotations
 
 import io
-from datetime import date
+import logging
+from collections.abc import Callable
+from datetime import date, datetime, timezone
 
 import pandas as pd
 
-from fpred.sources.base import CANONICAL_MATCH_COLUMNS, INT_COLUMNS, SourceError
+from fpred.sources.base import (
+    CANONICAL_MATCH_COLUMNS,
+    INT_COLUMNS,
+    SourceCapabilities,
+    SourceError,
+)
+from fpred.sources.http import Fetcher, http_get
+from fpred.sources.raw_store import RawStore
+
+log = logging.getLogger(__name__)
 
 SOURCE_NAME = "football_data_uk"
 BASE_URL = "https://www.football-data.co.uk/mmz4281"
@@ -117,3 +128,51 @@ def parse_matches_csv(content: bytes, competition: str, season_start: int) -> pd
         else:
             out[column] = values.str.strip().astype(object) if values.notna().any() else values
     return pd.DataFrame({c: out[c].reset_index(drop=True) for c in CANONICAL_MATCH_COLUMNS})
+
+
+def _utc_today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class FootballDataUK:
+    """Adapter for football-data.co.uk season files.
+
+    Past seasons are downloaded once and then read from the raw store; the current season
+    is downloaded again on every call because the site keeps adding results to it.
+    """
+
+    capabilities = SourceCapabilities(
+        name=SOURCE_NAME,
+        competitions=("E0",),
+        stats=CANONICAL_MATCH_COLUMNS[CANONICAL_MATCH_COLUMNS.index("home_goals") :],
+        needs_key=False,
+    )
+
+    def __init__(
+        self,
+        raw_store: RawStore,
+        fetcher: Fetcher = http_get,
+        today: Callable[[], date] = _utc_today,
+        now: Callable[[], datetime] = _utc_now,
+    ) -> None:
+        self._raw = raw_store
+        self._fetch = fetcher
+        self._today = today
+        self._now = now
+
+    def fetch_matches(self, competition: str, season_start: int) -> pd.DataFrame:
+        name = f"{competition}_{season_code(season_start)}.csv"
+        is_current = season_start >= current_season_start(self._today())
+        if is_current or not self._raw.has(SOURCE_NAME, name):
+            url = match_url(competition, season_start)
+            content = self._fetch(url)
+            self._raw.save(SOURCE_NAME, name, content, url, self._now())
+            log.info("downloaded %s (%d bytes)", url, len(content))
+        else:
+            content = self._raw.read(SOURCE_NAME, name)
+            log.info("using stored %s", name)
+        return parse_matches_csv(content, competition, season_start)

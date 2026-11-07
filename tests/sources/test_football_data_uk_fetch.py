@@ -1,0 +1,54 @@
+from datetime import date, datetime, timezone
+
+import pytest
+
+from fpred.sources.base import DataSource, SourceError
+from fpred.sources.football_data_uk import FootballDataUK
+from fpred.sources.raw_store import RawStore
+from tests.samples import NEW, OLD
+
+
+class FakeFetcher:
+    def __init__(self, payload: bytes) -> None:
+        self.payload, self.calls = payload, []
+
+    def __call__(self, url: str) -> bytes:
+        self.calls.append(url)
+        return self.payload
+
+
+def make(tmp_path, payload):
+    fetch = FakeFetcher(payload)
+    src = FootballDataUK(RawStore(tmp_path), fetcher=fetch,
+                         today=lambda: date(2026, 11, 7),
+                         now=lambda: datetime(2026, 11, 7, tzinfo=timezone.utc))
+    return src, fetch
+
+
+def test_is_a_data_source(tmp_path) -> None:
+    src, _ = make(tmp_path, OLD.encode())
+    assert isinstance(src, DataSource)
+    assert src.capabilities.name == "football_data_uk"
+
+
+def test_past_season_downloaded_once(tmp_path) -> None:
+    src, fetch = make(tmp_path, OLD.encode())
+    src.fetch_matches("E0", 2017)
+    df = src.fetch_matches("E0", 2017)
+    assert fetch.calls == ["https://www.football-data.co.uk/mmz4281/1718/E0.csv"]
+    assert len(df) == 1
+
+
+def test_current_season_always_refreshed(tmp_path) -> None:
+    src, fetch = make(tmp_path, NEW.encode())
+    src.fetch_matches("E0", 2026)
+    src.fetch_matches("E0", 2026)
+    assert len(fetch.calls) == 2
+
+
+def test_fetch_error_propagates_as_source_error(tmp_path) -> None:
+    def boom(url: str) -> bytes:
+        raise SourceError(f"HTTP 429 for {url}")
+    src = FootballDataUK(RawStore(tmp_path), fetcher=boom, today=lambda: date(2026, 11, 7))
+    with pytest.raises(SourceError, match="1718/E0.csv"):
+        src.fetch_matches("E0", 2017)
