@@ -45,7 +45,11 @@ def goal_markets(grid: np.ndarray) -> dict[str, float]:
 
 def half_markets(params: GoalsParams, home_team: str, away_team: str,
                  first_half_share: float) -> dict[str, float]:
-    """Half-time result, goals in each half, over 3.5 in either half, and which half has more."""
+    """Half-time result, goals in each half, "any half" over each line, and which half has more.
+
+    The owner's main half market is ``either_half_over_2.5`` (Yes) / ``no_half_over_2.5`` (No):
+    3 or more goals in the first half or in the second half.
+    """
     lam, mu = expected_goals(params, home_team, away_team)
     first, second = first_half_share, 1 - first_half_share
     goals = np.arange(_HALF_TOTAL_CAP + 1)
@@ -67,8 +71,10 @@ def half_markets(params: GoalsParams, home_team: str, away_team: str,
         markets[f"h1_under_{line}"] = float(poisson.cdf(k, total_1))
         markets[f"h2_over_{line}"] = float(poisson.sf(k, total_2))
         markets[f"h2_under_{line}"] = float(poisson.cdf(k, total_2))
-    markets["either_half_over_3.5"] = float(
-        1 - poisson.cdf(3, total_1) * poisson.cdf(3, total_2))
+        # "any half": Yes if the first or the second half goes over the line
+        neither = float(poisson.cdf(k, total_1) * poisson.cdf(k, total_2))
+        markets[f"either_half_over_{line}"] = 1 - neither
+        markets[f"no_half_over_{line}"] = neither
 
     p1, p2 = poisson.pmf(goals, total_1), poisson.pmf(goals, total_2)
     both = np.outer(p1, p2)

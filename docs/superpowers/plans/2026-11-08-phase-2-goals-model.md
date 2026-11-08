@@ -584,7 +584,7 @@ git commit -m "feat: weekly walk-forward replay of the goals model"
   - `@dataclass(frozen=True) class ReplayReport: summary: pd.DataFrame; calibration: dict[str, pd.DataFrame]`
   - `build_report(predictions: pd.DataFrame, odds: pd.DataFrame) -> ReplayReport`
     - summary columns: `market, matches, model_log_loss, model_brier, book_matches, book_log_loss_model, book_log_loss, book_brier_model, book_brier`
-    - markets: `1X2` (3 classes: home, draw, away) and `HT 1X2` (3 classes, from the half-time score), plus binary `over_1.5`, `over_2.5`, `btts_yes`, `home_over_0.5`, `away_over_0.5`, `h1_over_1.5`, `either_half_over_3.5`. Half markets are scored only on rows with a half-time score.
+    - markets: `1X2` (3 classes: home, draw, away) and `HT 1X2` (3 classes, from the half-time score), plus binary `over_1.5`, `over_2.5`, `btts_yes`, `home_over_0.5`, `away_over_0.5`, `h1_over_1.5`, `either_half_over_2.5` (the owner's "3 goals in any half", Yes/No). Half markets are scored only on rows with a half-time score.
     - the `book_*` columns are filled only for `1X2` and `over_2.5`, scored on the matches that have odds (`book_matches`); `book_*_model` is the model scored on exactly those matches
     - calibration: `home`, `ht_home` and each binary market
   - `write_report(report: ReplayReport, path: Path) -> None`: Markdown. It contains the title `# Replay report`, the summary table, then one calibration table per market. A first paragraph says lower log loss and Brier score are better, and that the bookmaker columns use average odds with the margin removed.

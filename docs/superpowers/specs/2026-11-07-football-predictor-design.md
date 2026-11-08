@@ -42,7 +42,9 @@ Statz's terms forbid scraping and automated access and it has no public API; Pun
    - Added 2026-11-08 **(owner)**: total cards (e.g. over/under 5.5, both teams), total shots
      (e.g. over/under 20.5), total shots on target, goalkeeper saves (both teams), each team to
      score over 0.5, and handicap (home or away)
-   - Added 2026-11-08 **(owner)**: over 3.5 goals in a half (first or second half, i.e. 4+ goals in
+   - Added 2026-11-08 **(owner)**: "3 goals in any half", Yes/No: Yes when the first or the second half
+     has 3 or more goals (owner clarified: a half with 4 is Yes, 2 is No; 31.1% of Premier League
+     matches 2017-2026). Also over 3.5 goals in a half (4+ goals in
      either half), with the other half markets: half-time result, over/under 0.5-3.5 per half, and
      which half has more goals. In the Premier League 2017-2026: 4+ goals in the first half 3.7% of
      matches, second half 7.1%, either half 10.3%; 45% of goals come in the first half.

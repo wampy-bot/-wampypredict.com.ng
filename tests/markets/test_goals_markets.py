@@ -35,6 +35,11 @@ def test_half_markets_split_goals_by_the_first_half_share() -> None:
     assert m["h2_over_0.5"] == pytest.approx(1 - poisson.pmf(0, second))
     assert m["either_half_over_3.5"] == pytest.approx(
         1 - poisson.cdf(3, first) * poisson.cdf(3, second))
+    # owner's market: "3 goals in any half" = Yes when either half has 3 or more goals
+    assert m["either_half_over_2.5"] == pytest.approx(
+        1 - poisson.cdf(2, first) * poisson.cdf(2, second))
+    assert m["no_half_over_2.5"] == pytest.approx(poisson.cdf(2, first) * poisson.cdf(2, second))
+    assert m["either_half_over_2.5"] + m["no_half_over_2.5"] == pytest.approx(1)
     assert m["h1_over_1.5"] + m["h1_under_1.5"] == pytest.approx(1)
     assert m["ht_home"] + m["ht_draw"] + m["ht_away"] == pytest.approx(1)
     assert m["h1_more_goals"] + m["h2_more_goals"] + m["halves_equal"] == pytest.approx(1)
