@@ -39,6 +39,11 @@ Statz's terms forbid scraping and automated access and it has no public API; Pun
    - Total fouls committed
    - Red cards
    - Woodwork (shots hitting the post or bar)
+   - Added 2026-11-08 **(owner)**: total cards (e.g. over/under 5.5, both teams), total shots
+     (e.g. over/under 20.5), total shots on target, goalkeeper saves (both teams), each team to
+     score over 0.5, and handicap (home or away)
+   - Corners and the other count markets are shown as a "confidence ladder": the lines whose
+     chance is about 60%, 75% and 80%, so the owner can choose between safer and bolder picks **(owner)**
 2. Coverage: every league the free sources reach, plus the Champions League and Europa League. **(owner)**
 3. Every prediction carries a short plain-language reason built from real numbers. **(owner: "close with human understanding")**
 4. A slip builder whose output can be typed into Bet9ja, SportyBet, 1xBet or Betpawa. **(owner)**
@@ -145,6 +150,10 @@ Not covered by any free source found: other countries, including Nigeria's NPFL.
 | Fouls | Negative binomial per team plus a referee multiplier, shrunk toward neutral when the referee has few games |
 | Red cards | Probability of at least one red: league base rate times a shrunk referee multiplier |
 | Woodwork | Probability of at least one hit: woodwork rate per shot (from StatsBomb) times expected total shots. Always labelled experimental |
+| Team over 0.5, handicap | Same score grid as the goal markets |
+| Total cards | Count model on yellows + reds per team plus the referee multiplier. Bookmakers count cards differently (some count a red as 2); the app states its rule |
+| Total shots, shots on target | Negative binomial per team (shots and shots on target for and against, home/away) |
+| Goalkeeper saves | Not in the free data; derived per match as shots on target faced minus goals conceded (approximate: own goals and goals from blocked shots blur it). Labelled approximate |
 
 - Cup matches between leagues need league-strength offsets. Estimate them from European cup history
   (openfootball, plus football-data.org for the current Champions League). The method is the builder's choice.
