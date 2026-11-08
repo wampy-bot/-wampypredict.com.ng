@@ -1,0 +1,78 @@
+"""Every goal market from the goals model.
+
+Full-match markets are sums over one score grid, so they never contradict each other. Half
+markets split each team's expected goals between the halves by the league's first-half share
+of goals, treating the halves as independent (an approximation: no low-score correction).
+"""
+
+from __future__ import annotations
+
+import numpy as np
+from scipy.stats import poisson
+
+from fpred.models.goals import GoalsParams, expected_goals
+
+HANDICAP_LINES: tuple[float, ...] = (-2.5, -1.5, -0.5, 0.5, 1.5, 2.5)
+HALF_LINES: tuple[float, ...] = (0.5, 1.5, 2.5, 3.5)
+_HALF_TOTAL_CAP = 40  # goals in one half beyond this have no meaningful probability
+
+
+def goal_markets(grid: np.ndarray) -> dict[str, float]:
+    """Full-match markets from a score grid (rows home goals, columns away goals)."""
+    home_goals = np.arange(grid.shape[0])[:, None]
+    away_goals = np.arange(grid.shape[1])[None, :]
+    total = home_goals + away_goals
+
+    def chance(mask: np.ndarray) -> float:
+        return float(grid[np.broadcast_to(mask, grid.shape)].sum())
+
+    home, draw, away = chance(home_goals > away_goals), chance(home_goals == away_goals), chance(
+        home_goals < away_goals)
+    markets = {
+        "home": home, "draw": draw, "away": away,
+        "1X": home + draw, "X2": draw + away, "12": home + away,
+        "over_1.5": chance(total > 1.5), "under_1.5": chance(total < 1.5),
+        "over_2.5": chance(total > 2.5), "under_2.5": chance(total < 2.5),
+        "btts_yes": chance((home_goals > 0) & (away_goals > 0)),
+        "btts_no": chance((home_goals == 0) | (away_goals == 0)),
+        "home_over_0.5": chance(home_goals > 0), "away_over_0.5": chance(away_goals > 0),
+    }
+    for line in HANDICAP_LINES:
+        markets[f"home_ah_{line:+.1f}"] = chance(home_goals + line > away_goals)
+        markets[f"away_ah_{line:+.1f}"] = chance(away_goals + line > home_goals)
+    return markets
+
+
+def half_markets(params: GoalsParams, home_team: str, away_team: str,
+                 first_half_share: float) -> dict[str, float]:
+    """Half-time result, goals in each half, over 3.5 in either half, and which half has more."""
+    lam, mu = expected_goals(params, home_team, away_team)
+    first, second = first_half_share, 1 - first_half_share
+    goals = np.arange(_HALF_TOTAL_CAP + 1)
+
+    # half-time result: the first half on its own grid
+    h1 = np.outer(poisson.pmf(goals, lam * first), poisson.pmf(goals, mu * first))
+    home_goals, away_goals = goals[:, None], goals[None, :]
+    markets = {
+        "ht_home": float(h1[home_goals > away_goals].sum() / h1.sum()),
+        "ht_draw": float(np.trace(h1) / h1.sum()),
+        "ht_away": float(h1[home_goals < away_goals].sum() / h1.sum()),
+    }
+
+    # goals in each half: the sum of two independent Poissons is Poisson
+    total_1, total_2 = (lam + mu) * first, (lam + mu) * second
+    for line in HALF_LINES:
+        k = int(np.floor(line))
+        markets[f"h1_over_{line}"] = float(poisson.sf(k, total_1))
+        markets[f"h1_under_{line}"] = float(poisson.cdf(k, total_1))
+        markets[f"h2_over_{line}"] = float(poisson.sf(k, total_2))
+        markets[f"h2_under_{line}"] = float(poisson.cdf(k, total_2))
+    markets["either_half_over_3.5"] = float(
+        1 - poisson.cdf(3, total_1) * poisson.cdf(3, total_2))
+
+    p1, p2 = poisson.pmf(goals, total_1), poisson.pmf(goals, total_2)
+    both = np.outer(p1, p2)
+    markets["h1_more_goals"] = float(both[home_goals > away_goals].sum())
+    markets["h2_more_goals"] = float(both[home_goals < away_goals].sum())
+    markets["halves_equal"] = float(np.trace(both))
+    return markets

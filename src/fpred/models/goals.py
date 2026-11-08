@@ -23,6 +23,7 @@ from scipy.stats import poisson
 log = logging.getLogger(__name__)
 
 TRAINING_COLUMNS = ["match_date", "home_team", "away_team", "home_goals", "away_goals"]
+DEFAULT_FIRST_HALF_SHARE = 0.45
 RIDGE = 0.001
 RHO_BOUNDS = (-0.2, 0.2)
 _TAU_FLOOR = 1e-10
@@ -58,6 +59,21 @@ def training_matches(conn: sqlite3.Connection, competition: str, as_of: date,
         "ORDER BY m.match_date, m.match_id",
         conn, params=[competition, start, as_of.isoformat()],
     )
+
+
+def first_half_share(conn: sqlite3.Connection, competition: str, as_of: date,
+                     window_days: int = 1095) -> float:
+    """Share of goals scored before half-time, over the same window as ``training_matches``."""
+    start = (as_of - timedelta(days=window_days)).isoformat()
+    first, total = conn.execute(
+        "SELECT SUM(ht_home_goals + ht_away_goals), SUM(home_goals + away_goals) FROM matches "
+        "WHERE competition = ? AND match_date >= ? AND match_date < ? "
+        "AND ht_home_goals IS NOT NULL AND ht_away_goals IS NOT NULL",
+        (competition, start, as_of.isoformat()),
+    ).fetchone()
+    if not total:
+        return DEFAULT_FIRST_HALF_SHARE
+    return float(first) / float(total)
 
 
 def _tau(x: np.ndarray, y: np.ndarray, lam: np.ndarray, mu: np.ndarray, rho: float):
@@ -139,16 +155,22 @@ def fit_goals(matches: pd.DataFrame, as_of: date, xi: float = 0.0019) -> GoalsPa
     )
 
 
+def expected_goals(params: GoalsParams, home_team: str, away_team: str) -> tuple[float, float]:
+    """(home expected goals, away expected goals) for one match."""
+    home_attack, home_defence, _ = params.rating(home_team)
+    away_attack, away_defence, _ = params.rating(away_team)
+    lam = float(np.exp(home_attack + away_defence + params.home))
+    mu = float(np.exp(away_attack + home_defence))
+    return lam, mu
+
+
 def score_grid(params: GoalsParams, home_team: str, away_team: str,
                max_goals: int = 10) -> np.ndarray:
     """Chance of each score; rows are home goals, columns away goals.
 
     The last row and column mean "``max_goals`` or more", so no probability is lost.
     """
-    home_attack, home_defence, _ = params.rating(home_team)
-    away_attack, away_defence, _ = params.rating(away_team)
-    lam = float(np.exp(home_attack + away_defence + params.home))
-    mu = float(np.exp(away_attack + home_defence))
+    lam, mu = expected_goals(params, home_team, away_team)
     goals = np.arange(max_goals + 1)
     p_home, p_away = poisson.pmf(goals, lam), poisson.pmf(goals, mu)
     p_home[-1], p_away[-1] = poisson.sf(max_goals - 1, lam), poisson.sf(max_goals - 1, mu)

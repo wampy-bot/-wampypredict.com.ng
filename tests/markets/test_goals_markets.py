@@ -1,0 +1,41 @@
+from datetime import date
+
+import numpy as np
+import pytest
+from scipy.stats import poisson
+
+from fpred.markets.goals_markets import goal_markets, half_markets
+from fpred.models.goals import GoalsParams
+
+
+def test_markets_from_a_known_grid() -> None:
+    grid = np.zeros((4, 4))
+    grid[0, 0], grid[1, 0], grid[1, 1], grid[3, 0] = 0.2, 0.3, 0.3, 0.2
+    m = goal_markets(grid)
+    expected = {
+        "home": 0.5, "draw": 0.5, "away": 0.0, "1X": 1.0, "X2": 0.5, "12": 0.5,
+        "over_1.5": 0.5, "under_1.5": 0.5, "over_2.5": 0.2, "under_2.5": 0.8,
+        "btts_yes": 0.3, "btts_no": 0.7, "home_over_0.5": 0.8, "away_over_0.5": 0.3,
+        "home_ah_-0.5": 0.5, "home_ah_-1.5": 0.2, "home_ah_-2.5": 0.2, "home_ah_+0.5": 1.0,
+        "away_ah_+0.5": 0.5, "away_ah_+1.5": 0.8, "away_ah_+2.5": 0.8, "away_ah_+3.5": None,
+    }
+    for key, value in expected.items():
+        if value is None:
+            assert key not in m
+        else:
+            assert m[key] == pytest.approx(value), key
+
+
+def test_half_markets_split_goals_by_the_first_half_share() -> None:
+    p = GoalsParams({"A": 0.0, "B": 0.0}, {"A": 0.0, "B": 0.0}, float(np.log(1.5)), 0.0,
+                    date(2026, 1, 1))                       # lam 1.5, mu 1.0 -> 2.5 goals a match
+    m = half_markets(p, "A", "B", first_half_share=0.45)
+    first, second = 2.5 * 0.45, 2.5 * 0.55
+    assert m["h1_over_3.5"] == pytest.approx(1 - poisson.cdf(3, first))
+    assert m["h2_over_0.5"] == pytest.approx(1 - poisson.pmf(0, second))
+    assert m["either_half_over_3.5"] == pytest.approx(
+        1 - poisson.cdf(3, first) * poisson.cdf(3, second))
+    assert m["h1_over_1.5"] + m["h1_under_1.5"] == pytest.approx(1)
+    assert m["ht_home"] + m["ht_draw"] + m["ht_away"] == pytest.approx(1)
+    assert m["h1_more_goals"] + m["h2_more_goals"] + m["halves_equal"] == pytest.approx(1)
+    assert m["h2_more_goals"] > m["h1_more_goals"]          # 55% of goals come after half-time

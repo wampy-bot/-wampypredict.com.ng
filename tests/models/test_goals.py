@@ -2,10 +2,20 @@ from datetime import date, datetime, timezone
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from fpred.db.connection import connect, init_db
 from fpred.db.matches import upsert_matches
-from fpred.models.goals import GoalsParams, fit_goals, score_grid, training_matches
+from fpred.models.goals import (
+    DEFAULT_FIRST_HALF_SHARE,
+    GoalsParams,
+    first_half_share,
+    fit_goals,
+    score_grid,
+    training_matches,
+)
+from fpred.sources.football_data_uk import parse_matches_csv
+from tests.samples import NEW
 from tests.synthetic import simulate_league
 
 
@@ -61,6 +71,15 @@ def test_unseen_team_gets_the_weak_team_prior() -> None:
     assert known is False
     assert abs(att - (-0.2)) < 1e-12 and abs(dfc - 0.2) < 1e-12   # mean of C, D, E
     assert p.rating("A") == (0.3, -0.3, True)
+
+
+def test_first_half_share_of_goals(tmp_path) -> None:
+    conn = connect(tmp_path / "h.db"); init_db(conn)
+    upsert_matches(conn, parse_matches_csv(NEW.encode(), "E0", 2026), "football_data_uk",
+                   datetime(2026, 11, 8, tzinfo=timezone.utc))
+    # Arsenal 2-1 (half-time 1-0), Everton 0-0: 1 of 3 goals came before half-time
+    assert first_half_share(conn, "E0", date(2026, 12, 1)) == pytest.approx(1 / 3)
+    assert first_half_share(conn, "E0", date(2026, 1, 1)) == DEFAULT_FIRST_HALF_SHARE == 0.45
 
 
 def test_training_matches_come_from_the_database_before_the_cut_off(tmp_path) -> None:
