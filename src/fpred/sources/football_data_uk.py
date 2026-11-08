@@ -171,10 +171,24 @@ class FootballDataUK:
         self._today = today
         self._now = now
 
+    def _stored_copy_is_final(self, name: str, season_start: int) -> bool:
+        """True if the stored file was downloaded after its season was over.
+
+        A copy saved while the season was still running is missing later results, so it
+        must be downloaded once more after the season ends.
+        """
+        record = self._raw.meta(SOURCE_NAME, name)
+        if record is None:
+            return False
+        downloaded = datetime.strptime(record.downloaded_at_utc, "%Y-%m-%dT%H:%M:%SZ").date()
+        return current_season_start(downloaded) > season_start
+
     def fetch_matches(self, competition: str, season_start: int) -> pd.DataFrame:
         name = f"{competition}_{season_code(season_start)}.csv"
         is_current = season_start >= current_season_start(self._today())
-        if not is_current and self._raw.has(SOURCE_NAME, name):
+        if not is_current and self._raw.has(SOURCE_NAME, name) and self._stored_copy_is_final(
+            name, season_start
+        ):
             log.info("using stored %s", name)
             return parse_matches_csv(self._raw.read(SOURCE_NAME, name), competition, season_start)
         url = match_url(competition, season_start)

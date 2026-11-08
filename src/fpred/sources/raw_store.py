@@ -49,6 +49,16 @@ class RawStore:
     def read(self, source: str, name: str) -> bytes:
         return self.path_for(source, name).read_bytes()
 
+    def meta(self, source: str, name: str) -> RawRecord | None:
+        """The sidecar record for a stored file, or ``None`` if there is none."""
+        path = self.path_for(source, name)
+        sidecar = path.with_name(name + ".meta.json")
+        if not sidecar.is_file():
+            return None
+        data = json.loads(sidecar.read_text())
+        return RawRecord(path=path, url=data["url"], sha256=data["sha256"],
+                         downloaded_at_utc=data["downloaded_at_utc"])
+
     def save(self, source: str, name: str, content: bytes, url: str, now: datetime) -> RawRecord:
         """Store ``content`` byte for byte, then its sidecar."""
         path = self.path_for(source, name)

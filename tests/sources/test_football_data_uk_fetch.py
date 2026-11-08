@@ -46,6 +46,18 @@ def test_current_season_always_refreshed(tmp_path) -> None:
     assert len(fetch.calls) == 2
 
 
+def test_season_saved_mid_season_is_downloaded_again_after_it_ends(tmp_path) -> None:
+    store = RawStore(tmp_path)
+    store.save("football_data_uk", "E0_2526.csv", NEW.encode(), "u",
+               datetime(2026, 3, 1, tzinfo=timezone.utc))  # saved while 2025-26 was still running
+    fetch = FakeFetcher(NEW.encode())
+    src = FootballDataUK(store, fetcher=fetch, today=lambda: date(2026, 11, 8),
+                         now=lambda: datetime(2026, 11, 8, tzinfo=timezone.utc))
+    src.fetch_matches("E0", 2025)
+    src.fetch_matches("E0", 2025)
+    assert fetch.calls == ["https://www.football-data.co.uk/mmz4281/2526/E0.csv"]
+
+
 def test_unreadable_download_is_not_stored(tmp_path) -> None:
     src, fetch = make(tmp_path, b"<html>error page</html>")
     with pytest.raises(SourceError):
