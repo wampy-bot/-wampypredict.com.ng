@@ -232,6 +232,11 @@ Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
 7. The other 21 tier-1 divisions.
 8. Champions League and Europa League.
 9. Tier-2 countries.
+10. Later idea **(owner, 2026-11-08)**: a "Jarvis"-style assistant inside the app that answers
+    plain-language questions ("which matches this weekend look best for over 2.5?", "build a
+    3-match slip where every pick is at least 75%") using only the app's own predictions and data,
+    showing the numbers behind each answer, never inventing odds or "sure wins". Needs an AI
+    service (Claude API key, or the owner's FreeLLMAPI free models). Voice later still.
 
 Tech stack: Python 3.12 and uv, pandas, numpy, scipy, statsmodels, SQLite, FastAPI, React with
 TypeScript and Vite, pytest, vitest.
