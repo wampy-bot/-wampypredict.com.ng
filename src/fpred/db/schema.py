@@ -24,4 +24,9 @@ CREATE TABLE IF NOT EXISTS matches (
   referee TEXT, home_xg REAL, away_xg REAL,
   source TEXT NOT NULL, loaded_at_utc TEXT NOT NULL,
   UNIQUE (competition, season, match_date, home_team_id, away_team_id));
+CREATE TABLE IF NOT EXISTS odds (
+  match_id INTEGER NOT NULL REFERENCES matches(match_id),
+  bookmaker TEXT NOT NULL, market TEXT NOT NULL, selection TEXT NOT NULL,
+  is_closing INTEGER NOT NULL, price REAL NOT NULL,
+  PRIMARY KEY (match_id, bookmaker, market, selection, is_closing));
 """

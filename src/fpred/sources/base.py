@@ -45,6 +45,20 @@ INT_COLUMNS: tuple[str, ...] = CANONICAL_MATCH_COLUMNS[
 ]
 
 
+ODDS_COLUMNS: tuple[str, ...] = (
+    "competition",
+    "season",
+    "match_date",
+    "home_team",
+    "away_team",
+    "bookmaker",
+    "market",
+    "selection",
+    "is_closing",
+    "price",
+)
+
+
 @dataclass(frozen=True)
 class SourceCapabilities:
     """What a source can provide."""
@@ -66,3 +80,10 @@ class DataSource(Protocol):
     capabilities: SourceCapabilities
 
     def fetch_matches(self, competition: str, season_start: int) -> pd.DataFrame: ...
+
+
+@runtime_checkable
+class OddsSource(Protocol):
+    """A source that can also return bookmaker odds (``ODDS_COLUMNS``) for a season."""
+
+    def fetch_odds(self, competition: str, season_start: int) -> pd.DataFrame: ...

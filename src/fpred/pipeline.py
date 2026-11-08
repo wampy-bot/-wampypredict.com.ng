@@ -8,8 +8,9 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from fpred.db.matches import missing_from_source, upsert_matches
+from fpred.db.odds import upsert_odds
 from fpred.quality import check_matches
-from fpred.sources.base import DataSource, SourceError
+from fpred.sources.base import DataSource, OddsSource, SourceError
 from fpred.sources.football_data_uk import current_season_start, season_label
 
 log = logging.getLogger(__name__)
@@ -26,6 +27,7 @@ class SeasonSummary:
     failed: str | None
     missing_from_source: tuple[str, ...] = ()
     new_teams: tuple[str, ...] = ()
+    odds: int = 0
 
 
 def last_n_seasons(today: date, n: int) -> list[int]:
@@ -46,6 +48,10 @@ def _load_season(conn: sqlite3.Connection, source: DataSource, competition: str,
     missing = missing_from_source(conn, competition, label, source.capabilities.name, matches)
     for row in missing:
         log.warning("in the database but no longer in the source file: %s", row)
+    odds_written = 0
+    if isinstance(source, OddsSource):
+        odds = source.fetch_odds(competition, start)
+        odds_written = upsert_odds(conn, odds, source.capabilities.name)
     errors = sum(1 for i in result.issues if i.level == "error")
     return SeasonSummary(
         season=label,
@@ -57,6 +63,7 @@ def _load_season(conn: sqlite3.Connection, source: DataSource, competition: str,
         failed=None,
         missing_from_source=missing,
         new_teams=written.new_teams,
+        odds=odds_written,
     )
 
 

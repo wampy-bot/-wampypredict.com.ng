@@ -42,7 +42,7 @@ def _load_history(conn: sqlite3.Connection, paths: Paths, competition: str, seas
             print(f"{competition}  {s.season}  FAILED: {s.failed}")
         else:
             print(f"{competition}  {s.season}  {s.parsed} rows  {s.inserted} new  {s.updated} updated"
-                  f"  {s.errors} errors  {s.warnings} warnings")
+                  f"  {s.errors} errors  {s.warnings} warnings  {s.odds} odds")
             for row in s.missing_from_source:
                 print(f"    in the database but no longer in the source file: {row}")
     new_teams = [team for s in summaries for team in s.new_teams]

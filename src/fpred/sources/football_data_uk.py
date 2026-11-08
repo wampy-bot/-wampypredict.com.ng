@@ -16,6 +16,7 @@ import pandas as pd
 from fpred.sources.base import (
     CANONICAL_MATCH_COLUMNS,
     INT_COLUMNS,
+    ODDS_COLUMNS,
     SourceCapabilities,
     SourceError,
 )
@@ -54,6 +55,20 @@ _COLUMN_MAP: dict[str, str] = {
 }
 _FLOAT_COLUMNS = ("home_xg", "away_xg")
 _REQUIRED_COLUMNS = ("Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG")
+
+# (market, selection, is_closing) -> column name from 2019-20 on, column name up to 2018-19
+_ODDS_COLUMN_MAP: dict[tuple[str, str, bool], tuple[str, str | None]] = {
+    ("1X2", "H", False): ("AvgH", "BbAvH"),
+    ("1X2", "D", False): ("AvgD", "BbAvD"),
+    ("1X2", "A", False): ("AvgA", "BbAvA"),
+    ("1X2", "H", True): ("AvgCH", None),
+    ("1X2", "D", True): ("AvgCD", None),
+    ("1X2", "A", True): ("AvgCA", None),
+    ("OU2.5", "over", False): ("Avg>2.5", "BbAv>2.5"),
+    ("OU2.5", "under", False): ("Avg<2.5", "BbAv<2.5"),
+    ("OU2.5", "over", True): ("AvgC>2.5", None),
+    ("OU2.5", "under", True): ("AvgC<2.5", None),
+}
 
 
 def season_code(season_start: int) -> str:
@@ -115,8 +130,8 @@ def _kickoffs_utc(dates: pd.Series, times: pd.Series | None) -> pd.Series:
     )
 
 
-def parse_matches_csv(content: bytes, competition: str, season_start: int) -> pd.DataFrame:
-    """Turn one football-data.co.uk season file into the canonical match table."""
+def _read_frame(content: bytes) -> pd.DataFrame:
+    """The file as text columns, checked to be a match file, with blank rows dropped."""
     try:
         raw = pd.read_csv(io.StringIO(_decode(content)), dtype=str)
     except (pd.errors.ParserError, pd.errors.EmptyDataError) as exc:
@@ -125,8 +140,38 @@ def parse_matches_csv(content: bytes, competition: str, season_start: int) -> pd
     if missing:
         raise SourceError(f"not a football-data.co.uk match file (missing columns: {missing})")
     raw = raw[raw["HomeTeam"].notna() & raw["HomeTeam"].str.strip().ne("")]
-    raw = raw.reset_index(drop=True)
+    return raw.reset_index(drop=True)
 
+
+def parse_odds_csv(content: bytes, competition: str, season_start: int) -> pd.DataFrame:
+    """Average bookmaker odds (1X2 and over/under 2.5, pre-match and closing) as ``ODDS_COLUMNS``.
+
+    Prices that are missing, not numbers, or 1.0 or below are left out.
+    """
+    raw = _read_frame(content)
+    dates = _parse_dates(raw["Date"]).dt.strftime("%Y-%m-%d")
+    home, away = raw["HomeTeam"].str.strip(), raw["AwayTeam"].str.strip()
+    frames = []
+    for (market, selection, closing), names in _ODDS_COLUMN_MAP.items():
+        column = next((n for n in names if n is not None and n in raw.columns), None)
+        if column is None:
+            continue
+        price = pd.to_numeric(raw[column], errors="coerce")
+        ok = price.notna() & (price > 1.0)
+        frames.append(pd.DataFrame({
+            "competition": competition, "season": season_label(season_start),
+            "match_date": dates[ok], "home_team": home[ok], "away_team": away[ok],
+            "bookmaker": "market_avg", "market": market, "selection": selection,
+            "is_closing": closing, "price": price[ok].astype(float),
+        }))
+    if not frames:
+        return pd.DataFrame(columns=list(ODDS_COLUMNS))
+    return pd.concat(frames, ignore_index=True)[list(ODDS_COLUMNS)]
+
+
+def parse_matches_csv(content: bytes, competition: str, season_start: int) -> pd.DataFrame:
+    """Turn one football-data.co.uk season file into the canonical match table."""
+    raw = _read_frame(content)
     dates = _parse_dates(raw["Date"])
     out: dict[str, pd.Series] = {
         "competition": pd.Series([competition] * len(raw), dtype=object),
@@ -217,3 +262,10 @@ class FootballDataUK:
         self._raw.save(SOURCE_NAME, name, content, url, self._now())
         log.info("downloaded %s (%d bytes)", url, len(content))
         return matches
+
+    def fetch_odds(self, competition: str, season_start: int) -> pd.DataFrame:
+        """Odds from the season file stored by ``fetch_matches`` (nothing is downloaded)."""
+        name = f"{competition}_{season_code(season_start)}.csv"
+        if not self._raw.has(SOURCE_NAME, name):
+            raise SourceError(f"no stored file {name}; load the matches first")
+        return parse_odds_csv(self._raw.read(SOURCE_NAME, name), competition, season_start)
