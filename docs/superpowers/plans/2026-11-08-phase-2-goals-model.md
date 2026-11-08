@@ -383,15 +383,21 @@ git commit -m "feat: Dixon-Coles goals model with time decay and a weak-team pri
 
 ---
 
-### Task 4: Goal markets from the score grid
+### Task 4: Goal markets from the score grid, plus half markets (owner, 2026-11-08)
 
 **Files:**
 - Create: `src/fpred/markets/__init__.py`, `src/fpred/markets/goals_markets.py`
-- Test: `tests/markets/__init__.py`, `tests/markets/test_goals_markets.py`
+- Modify: `src/fpred/models/goals.py` (add `first_half_share`)
+- Test: `tests/markets/__init__.py`, `tests/markets/test_goals_markets.py`, `tests/models/test_goals.py` (one new test)
 
 **Interfaces:**
-- Consumes: a grid from `score_grid` (Task 3).
-- Produces:
+- Consumes: a grid from `score_grid`; `GoalsParams.rating` (Task 3).
+- Produces (half markets, owner request "over 3.5 in a half, first or second"):
+  - `DEFAULT_FIRST_HALF_SHARE = 0.45` and `first_half_share(conn, competition: str, as_of: date, window_days: int = 1095) -> float` in `models/goals.py`: the sum of half-time goals divided by the sum of full-time goals, over matches with half-time scores in the same window as `training_matches`. It returns the default when there are no goals.
+  - `HALF_LINES = (0.5, 1.5, 2.5, 3.5)` and `half_markets(params: GoalsParams, home_team: str, away_team: str, first_half_share: float) -> dict[str, float]`:
+    - each side's first-half goals are Poisson(`expected * share`) and second-half goals Poisson(`expected * (1 - share)`), with `expected` = `lam` or `mu` as in `score_grid`; the halves are independent and there is no `rho`
+    - keys: `ht_home, ht_draw, ht_away`; `h1_over_{l}, h1_under_{l}, h2_over_{l}, h2_under_{l}` for every line `l`; `either_half_over_3.5` = 1 − P(first half ≤ 3) × P(second half ≤ 3); `h1_more_goals, h2_more_goals, halves_equal`
+- Produces (full match):
   - `HANDICAP_LINES: tuple[float, ...] = (-2.5, -1.5, -0.5, 0.5, 1.5, 2.5)` (half lines only, so there is never a push) **(design call)**
   - `goal_markets(grid: np.ndarray) -> dict[str, float]` with keys:
     - `home, draw, away, 1X, X2, 12`
@@ -425,14 +431,35 @@ def test_markets_from_a_known_grid() -> None:
             assert key not in m
         else:
             assert m[key] == pytest.approx(value), key
+
+
+def test_half_markets_split_goals_by_the_first_half_share() -> None:
+    from datetime import date
+    from scipy.stats import poisson
+    from fpred.markets.goals_markets import half_markets
+    from fpred.models.goals import GoalsParams
+    p = GoalsParams({"A": 0.0, "B": 0.0}, {"A": 0.0, "B": 0.0}, float(np.log(1.5)), 0.0,
+                    date(2026, 1, 1))                       # lam 1.5, mu 1.0 -> 2.5 goals a match
+    m = half_markets(p, "A", "B", first_half_share=0.45)
+    first, second = 2.5 * 0.45, 2.5 * 0.55
+    assert m["h1_over_3.5"] == pytest.approx(1 - poisson.cdf(3, first))
+    assert m["h2_over_0.5"] == pytest.approx(1 - poisson.pmf(0, second))
+    assert m["either_half_over_3.5"] == pytest.approx(
+        1 - poisson.cdf(3, first) * poisson.cdf(3, second))
+    assert m["h1_over_1.5"] + m["h1_under_1.5"] == pytest.approx(1)
+    assert m["ht_home"] + m["ht_draw"] + m["ht_away"] == pytest.approx(1)
+    assert m["h1_more_goals"] + m["h2_more_goals"] + m["halves_equal"] == pytest.approx(1)
+    assert m["h2_more_goals"] > m["h1_more_goals"]          # 55% of goals come after half-time
 ```
+
+In `tests/models/test_goals.py`, add: load `tests.samples.NEW` into a temporary database (Arsenal 2-1 with half-time 1-0, Everton 0-0) and assert `first_half_share(conn, "E0", date(2026, 12, 1)) == pytest.approx(1 / 3)`. Also assert that the share is `0.45` for a cut-off before any match (`date(2026, 1, 1)`).
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `uv run pytest tests/markets -v`
+Run: `uv run pytest tests/markets tests/models -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'fpred.markets'`
 
-- [ ] **Step 3: Implement `goal_markets`**
+- [ ] **Step 3: Implement `goal_markets`, `half_markets` and `first_half_share`**
 
 Use numpy masks over the grid's index arrays.
 
@@ -444,7 +471,7 @@ Expected: all PASS
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/fpred/markets tests/markets
+git add src/fpred/markets src/fpred/models tests/markets tests/models
 git commit -m "feat: every goal market from one score grid"
 ```
 
@@ -460,7 +487,7 @@ git commit -m "feat: every goal market from one score grid"
 - Consumes: `training_matches`, `fit_goals`, `score_grid` (Task 3); `goal_markets` (Task 4).
 - Produces: `replay(conn, competition: str, seasons: list[str], xi: float = 0.0019, window_days: int = 1095) -> pd.DataFrame`.
   - One row per stored match in `seasons`, sorted by date.
-  - Columns: `match_id, season, match_date, home_team, away_team, home_goals, away_goals, fitted_as_of, home_known, away_known`, plus one column per `goal_markets` key.
+  - Columns: `match_id, season, match_date, home_team, away_team, home_goals, away_goals, ht_home_goals, ht_away_goals, fitted_as_of, home_known, away_known`, plus one column per `goal_markets` key and per `half_markets` key (Task 4). `first_half_share` is recomputed at each weekly fit with the same cut-off.
   - `fitted_as_of` is the Monday on or before `match_date`. The model is refit once per distinct Monday on data strictly before it **(design call: weekly refits keep the replay fast; a midweek match uses data up to the previous Sunday)**.
   - Each fit logs at INFO.
 
@@ -557,9 +584,9 @@ git commit -m "feat: weekly walk-forward replay of the goals model"
   - `@dataclass(frozen=True) class ReplayReport: summary: pd.DataFrame; calibration: dict[str, pd.DataFrame]`
   - `build_report(predictions: pd.DataFrame, odds: pd.DataFrame) -> ReplayReport`
     - summary columns: `market, matches, model_log_loss, model_brier, book_matches, book_log_loss_model, book_log_loss, book_brier_model, book_brier`
-    - markets: `1X2` (3 classes: home, draw, away), plus binary `over_1.5`, `over_2.5`, `btts_yes`, `home_over_0.5`, `away_over_0.5`
+    - markets: `1X2` (3 classes: home, draw, away) and `HT 1X2` (3 classes, from the half-time score), plus binary `over_1.5`, `over_2.5`, `btts_yes`, `home_over_0.5`, `away_over_0.5`, `h1_over_1.5`, `either_half_over_3.5`. Half markets are scored only on rows with a half-time score.
     - the `book_*` columns are filled only for `1X2` and `over_2.5`, scored on the matches that have odds (`book_matches`); `book_*_model` is the model scored on exactly those matches
-    - calibration: `home` and each binary market
+    - calibration: `home`, `ht_home` and each binary market
   - `write_report(report: ReplayReport, path: Path) -> None`: Markdown. It contains the title `# Replay report`, the summary table, then one calibration table per market. A first paragraph says lower log loss and Brier score are better, and that the bookmaker columns use average odds with the margin removed.
   - CLI: `fpred replay --competition E0 --seasons 4` replays the last 4 seasons (`last_n_seasons`, labels via `season_label`). It writes `reports/replay_E0.md`, prints the summary table and the report path, and returns 0.
 

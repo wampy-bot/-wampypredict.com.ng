@@ -42,6 +42,10 @@ Statz's terms forbid scraping and automated access and it has no public API; Pun
    - Added 2026-11-08 **(owner)**: total cards (e.g. over/under 5.5, both teams), total shots
      (e.g. over/under 20.5), total shots on target, goalkeeper saves (both teams), each team to
      score over 0.5, and handicap (home or away)
+   - Added 2026-11-08 **(owner)**: over 3.5 goals in a half (first or second half, i.e. 4+ goals in
+     either half), with the other half markets: half-time result, over/under 0.5-3.5 per half, and
+     which half has more goals. In the Premier League 2017-2026: 4+ goals in the first half 3.7% of
+     matches, second half 7.1%, either half 10.3%; 45% of goals come in the first half.
    - Corners and the other count markets are shown as a "confidence ladder": the lines whose
      chance is about 60%, 75% and 80%, so the owner can choose between safer and bolder picks **(owner)**
 2. Coverage: every league the free sources reach, plus the Champions League and Europa League. **(owner)**
@@ -154,6 +158,7 @@ Not covered by any free source found: other countries, including Nigeria's NPFL.
 | Red cards | Probability of at least one red: league base rate times a shrunk referee multiplier |
 | Woodwork | Probability of at least one hit: woodwork rate per shot (from StatsBomb) times expected total shots. Always labelled experimental |
 | Team over 0.5, handicap | Same score grid as the goal markets |
+| Half markets (half-time result, goals per half, over 3.5 in either half) | Each team's expected goals split between halves by the league's first-half share of goals (from training data, point-in-time); halves treated as independent Poisson. Approximate: no low-score correction per half |
 | Total cards | Count model on yellows + reds per team plus the referee multiplier. Bookmakers count cards differently (some count a red as 2); the app states its rule |
 | Total shots, shots on target | Negative binomial per team (shots and shots on target for and against, home/away) |
 | Goalkeeper saves | Not in the free data; derived per match as shots on target faced minus goals conceded (approximate: own goals and goals from blocked shots blur it). Labelled approximate |
