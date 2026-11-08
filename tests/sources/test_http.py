@@ -1,3 +1,4 @@
+from http.client import IncompleteRead
 from urllib.error import URLError
 
 import pytest
@@ -31,6 +32,16 @@ def test_http_get_sends_user_agent_and_returns_body(monkeypatch) -> None:
     monkeypatch.setattr(http, "urlopen", fake_urlopen)
     assert http.http_get("https://example.com/E0.csv", timeout=5.0) == b"Div,Date\n"
     assert seen == {"ua": "fpred/0.1 (personal football predictor)", "timeout": 5.0}
+
+
+def test_http_get_dropped_connection_names_the_url(monkeypatch) -> None:
+    class Dropped(FakeResponse):
+        def read(self) -> bytes:
+            raise IncompleteRead(b"Div,Da", 5000)
+
+    monkeypatch.setattr(http, "urlopen", lambda request, timeout: Dropped(b""))
+    with pytest.raises(SourceError, match="https://example.com/E0.csv"):
+        http.http_get("https://example.com/E0.csv")
 
 
 def test_http_get_network_error_names_the_url(monkeypatch) -> None:

@@ -24,7 +24,9 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="fpred", description="Football predictor tools.")
     commands = parser.add_subparsers(dest="command", required=True)
     load = commands.add_parser("load-history", help="download and load past seasons")
-    load.add_argument("--competition", default="E0", help="football-data.co.uk code (E0 = Premier League)")
+    load.add_argument("--competition", default="E0", type=str.upper,
+                      choices=FootballDataUK.capabilities.competitions,
+                      help="football-data.co.uk code (E0 = Premier League)")
     load.add_argument("--seasons", type=int, default=10, help="how many seasons, ending with this one")
     commands.add_parser("status", help="show what is loaded")
     return parser
@@ -41,6 +43,11 @@ def _load_history(conn: sqlite3.Connection, paths: Paths, competition: str, seas
         else:
             print(f"{competition}  {s.season}  {s.parsed} rows  {s.inserted} new  {s.updated} updated"
                   f"  {s.errors} errors  {s.warnings} warnings")
+            for row in s.missing_from_source:
+                print(f"    in the database but no longer in the source file: {row}")
+    new_teams = [team for s in summaries for team in s.new_teams]
+    if new_teams:
+        print(f"New teams: {', '.join(new_teams)}")
     failed = sum(1 for s in summaries if s.failed)
     print(f"Total: {sum(s.inserted for s in summaries)} new, "
           f"{sum(s.updated for s in summaries)} updated, {failed} seasons failed")

@@ -58,6 +58,33 @@ def test_season_saved_mid_season_is_downloaded_again_after_it_ends(tmp_path) -> 
     assert fetch.calls == ["https://www.football-data.co.uk/mmz4281/2526/E0.csv"]
 
 
+def test_edited_stored_copy_is_downloaded_again(tmp_path) -> None:
+    src, fetch = make(tmp_path, OLD.encode())
+    src.fetch_matches("E0", 2017)
+    stored = RawStore(tmp_path).path_for("football_data_uk", "E0_1718.csv")
+    stored.write_bytes(OLD.replace("Leicester,4,3", "Leicester,5,3").encode())  # hand edit
+    df = src.fetch_matches("E0", 2017)
+    assert len(fetch.calls) == 2
+    assert df.iloc[0].home_goals == 4
+
+
+def test_empty_stored_copy_is_downloaded_again(tmp_path) -> None:
+    src, fetch = make(tmp_path, OLD.encode())
+    src.fetch_matches("E0", 2017)
+    RawStore(tmp_path).path_for("football_data_uk", "E0_1718.csv").write_bytes(b"")
+    assert len(src.fetch_matches("E0", 2017)) == 1
+    assert len(fetch.calls) == 2
+
+
+def test_corrupt_sidecar_means_download_again(tmp_path) -> None:
+    src, fetch = make(tmp_path, OLD.encode())
+    src.fetch_matches("E0", 2017)
+    sidecar = RawStore(tmp_path).path_for("football_data_uk", "E0_1718.csv.meta.json")
+    sidecar.write_text("{")
+    src.fetch_matches("E0", 2017)
+    assert len(fetch.calls) == 2
+
+
 def test_unreadable_download_is_not_stored(tmp_path) -> None:
     src, fetch = make(tmp_path, b"<html>error page</html>")
     with pytest.raises(SourceError):

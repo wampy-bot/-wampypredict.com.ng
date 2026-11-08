@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 from fpred.cli import main
 from fpred.config import get_paths
 from fpred.sources.base import SourceError
@@ -20,6 +22,18 @@ def test_load_history_then_status(tmp_path, capsys) -> None:
     out = capsys.readouterr().out
     assert "E0  2026-27  2 matches  2026-08-16 to 2026-11-01" in out
     assert "E0  2017-18  1 matches" in out
+
+
+def test_competition_code_is_case_insensitive_and_checked(tmp_path, capsys) -> None:
+    paths = get_paths(tmp_path)
+    assert main(["load-history", "--competition", "e0", "--seasons", "1"],
+                paths=paths, fetcher=fake_fetch, today=date(2026, 11, 7)) == 0
+    assert "New teams: Arsenal, Chelsea, Everton, Fulham" in capsys.readouterr().out
+    main(["status"], paths=paths)
+    out = capsys.readouterr().out
+    assert "E0  2026-27" in out and "e0" not in out
+    with pytest.raises(SystemExit):
+        main(["load-history", "--competition", "XX"], paths=paths, fetcher=fake_fetch)
 
 
 def test_a_failed_season_gives_exit_code_1(tmp_path, capsys) -> None:

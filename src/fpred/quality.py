@@ -44,8 +44,13 @@ def _flag(mask: pd.Series | pd.DataFrame) -> pd.Series:
     return filled.any(axis=1) if isinstance(filled, pd.DataFrame) else filled
 
 
+def _blank(values: pd.Series) -> pd.Series:
+    return values.isna() | values.astype(object).fillna("").astype(str).str.strip().eq("")
+
+
 def _error_rules(df: pd.DataFrame) -> dict[str, pd.Series]:
     return {
+        "no_team": _blank(df["home_team"]) | _blank(df["away_team"]),
         "no_result": df["home_goals"].isna() | df["away_goals"].isna(),
         "negative_value": _flag(df[list(INT_COLUMNS)] < 0),
         "sot_above_shots": _flag(df["home_sot"] > df["home_shots"])

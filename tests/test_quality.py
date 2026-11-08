@@ -39,6 +39,14 @@ def test_missing_result_and_negative_values_are_errors() -> None:
     assert result.clean.empty
 
 
+def test_blank_team_is_an_error() -> None:
+    df = base()
+    df.loc[1, "away_team"] = None
+    result = check_matches(df)
+    assert kinds(result) == ["no_team"]
+    assert len(result.clean) == 1
+
+
 def test_duplicates_keep_last_and_missing_stats_warn() -> None:
     df = pd.concat([base(), base().iloc[[0]]], ignore_index=True)
     df.loc[2, "home_goals"] = 3

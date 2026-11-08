@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -20,5 +21,5 @@ def http_get(url: str, timeout: float = 30.0) -> bytes:
             return response.read()
     except HTTPError as exc:
         raise SourceError(f"HTTP {exc.code} for {url}") from exc
-    except (URLError, OSError) as exc:  # OSError covers timeouts and dropped connections
+    except (URLError, HTTPException, OSError) as exc:  # timeouts, resets, cut-off downloads
         raise SourceError(f"could not download {url}: {exc}") from exc

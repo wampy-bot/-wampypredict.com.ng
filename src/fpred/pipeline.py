@@ -7,7 +7,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from fpred.db.matches import upsert_matches
+from fpred.db.matches import missing_from_source, upsert_matches
 from fpred.quality import check_matches
 from fpred.sources.base import DataSource, SourceError
 from fpred.sources.football_data_uk import current_season_start, season_label
@@ -24,12 +24,40 @@ class SeasonSummary:
     errors: int
     warnings: int
     failed: str | None
+    missing_from_source: tuple[str, ...] = ()
+    new_teams: tuple[str, ...] = ()
 
 
 def last_n_seasons(today: date, n: int) -> list[int]:
     """The last ``n`` season start years, oldest first, ending with the current season."""
     current = current_season_start(today)
     return list(range(current - n + 1, current + 1))
+
+
+def _load_season(conn: sqlite3.Connection, source: DataSource, competition: str, start: int,
+                 now: datetime) -> SeasonSummary:
+    label = season_label(start)
+    matches = source.fetch_matches(competition, start)
+    result = check_matches(matches)
+    for issue in result.issues:
+        level = logging.WARNING if issue.level == "error" else logging.INFO
+        log.log(level, "%s %s: %s (%s)", issue.level, issue.kind, issue.row, issue.detail)
+    written = upsert_matches(conn, result.clean, source.capabilities.name, now)
+    missing = missing_from_source(conn, competition, label, source.capabilities.name, matches)
+    for row in missing:
+        log.warning("in the database but no longer in the source file: %s", row)
+    errors = sum(1 for i in result.issues if i.level == "error")
+    return SeasonSummary(
+        season=label,
+        parsed=len(matches),
+        inserted=written.inserted,
+        updated=written.updated,
+        errors=errors,
+        warnings=len(result.issues) - errors + len(missing),
+        failed=None,
+        missing_from_source=missing,
+        new_teams=written.new_teams,
+    )
 
 
 def load_history(
@@ -39,29 +67,16 @@ def load_history(
     season_starts: list[int],
     now: datetime,
 ) -> list[SeasonSummary]:
-    """Load each season; a season that can't be fetched is reported and the rest still load."""
+    """Load each season; a season that fails is reported and the rest still load."""
     summaries: list[SeasonSummary] = []
     for start in season_starts:
         label = season_label(start)
         try:
-            matches = source.fetch_matches(competition, start)
+            summaries.append(_load_season(conn, source, competition, start, now))
         except SourceError as exc:
             log.error("%s %s not loaded: %s", competition, label, exc)
             summaries.append(SeasonSummary(label, 0, 0, 0, 0, 0, str(exc)))
-            continue
-        result = check_matches(matches)
-        for issue in result.issues:
-            level = logging.WARNING if issue.level == "error" else logging.INFO
-            log.log(level, "%s %s: %s (%s)", issue.level, issue.kind, issue.row, issue.detail)
-        written = upsert_matches(conn, result.clean, source.capabilities.name, now)
-        errors = sum(1 for i in result.issues if i.level == "error")
-        summaries.append(SeasonSummary(
-            season=label,
-            parsed=len(matches),
-            inserted=written.inserted,
-            updated=written.updated,
-            errors=errors,
-            warnings=len(result.issues) - errors,
-            failed=None,
-        ))
+        except Exception as exc:  # last resort: report it and keep going with the next season
+            log.exception("%s %s not loaded: unexpected error", competition, label)
+            summaries.append(SeasonSummary(label, 0, 0, 0, 0, 0, f"{type(exc).__name__}: {exc}"))
     return summaries

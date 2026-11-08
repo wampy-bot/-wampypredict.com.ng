@@ -5,6 +5,7 @@ Kickoff times in these files are UK local time (Europe/London) and are converted
 
 from __future__ import annotations
 
+import hashlib
 import io
 import logging
 from collections.abc import Callable
@@ -75,10 +76,12 @@ def match_url(competition: str, season_start: int) -> str:
 
 
 def _decode(content: bytes) -> str:
-    try:
-        return content.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return content.decode("cp1252")
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            return content.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return content.decode("latin-1")  # every byte is defined in latin-1, so this cannot fail
 
 
 def _parse_dates(raw: pd.Series) -> pd.Series:
@@ -101,7 +104,12 @@ def _kickoffs_utc(dates: pd.Series, times: pd.Series | None) -> pd.Series:
         format="%Y-%m-%d %H:%M",
         errors="coerce",
     )
-    utc = local.dt.tz_localize(UK_TZ).dt.tz_convert("UTC").dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    # A time inside the clock-change hour is ambiguous or doesn't exist: store no kickoff time.
+    utc = (
+        local.dt.tz_localize(UK_TZ, ambiguous="NaT", nonexistent="NaT")
+        .dt.tz_convert("UTC")
+        .dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    )
     return pd.Series(
         [v if isinstance(v, str) else None for v in utc], index=dates.index, dtype=object
     )
@@ -129,7 +137,10 @@ def parse_matches_csv(content: bytes, competition: str, season_start: int) -> pd
     for column, source_column in _COLUMN_MAP.items():
         values = raw[source_column] if source_column in raw else pd.Series([None] * len(raw))
         if column in INT_COLUMNS:
-            out[column] = pd.to_numeric(values, errors="coerce").astype("Int64")
+            numbers = pd.to_numeric(values, errors="coerce")
+            if (numbers.dropna() % 1 != 0).any():
+                raise SourceError(f"column {source_column} has values that are not whole numbers")
+            out[column] = numbers.astype("Int64")
         elif column in _FLOAT_COLUMNS:
             out[column] = pd.to_numeric(values, errors="coerce").astype(float)
         else:
@@ -171,26 +182,35 @@ class FootballDataUK:
         self._today = today
         self._now = now
 
-    def _stored_copy_is_final(self, name: str, season_start: int) -> bool:
-        """True if the stored file was downloaded after its season was over.
+    def _stored_copy(self, name: str, competition: str, season_start: int) -> pd.DataFrame | None:
+        """The stored season if it is final, unchanged and readable; otherwise ``None``.
 
-        A copy saved while the season was still running is missing later results, so it
-        must be downloaded once more after the season ends.
+        A copy saved while its season was still running misses later results. A copy whose
+        SHA-256 no longer matches its sidecar was edited or damaged. Either way, download again.
         """
         record = self._raw.meta(SOURCE_NAME, name)
-        if record is None:
-            return False
+        if record is None or not self._raw.has(SOURCE_NAME, name):
+            return None
         downloaded = datetime.strptime(record.downloaded_at_utc, "%Y-%m-%dT%H:%M:%SZ").date()
-        return current_season_start(downloaded) > season_start
+        if current_season_start(downloaded) <= season_start:
+            return None
+        content = self._raw.read(SOURCE_NAME, name)
+        if hashlib.sha256(content).hexdigest() != record.sha256:
+            log.warning("stored %s was changed since download; downloading again", record.path)
+            return None
+        try:
+            return parse_matches_csv(content, competition, season_start)
+        except SourceError as exc:
+            log.warning("stored %s is unreadable (%s); downloading again", record.path, exc)
+            return None
 
     def fetch_matches(self, competition: str, season_start: int) -> pd.DataFrame:
         name = f"{competition}_{season_code(season_start)}.csv"
         is_current = season_start >= current_season_start(self._today())
-        if not is_current and self._raw.has(SOURCE_NAME, name) and self._stored_copy_is_final(
-            name, season_start
-        ):
+        stored = None if is_current else self._stored_copy(name, competition, season_start)
+        if stored is not None:
             log.info("using stored %s", name)
-            return parse_matches_csv(self._raw.read(SOURCE_NAME, name), competition, season_start)
+            return stored
         url = match_url(competition, season_start)
         content = self._fetch(url)
         matches = parse_matches_csv(content, competition, season_start)  # store only readable files

@@ -21,6 +21,37 @@ class FakeSource:
         return parse_matches_csv(text.encode(), competition, season_start)
 
 
+class ScriptedSource:
+    """Returns the given CSV text, or raises the given exception."""
+
+    capabilities = SourceCapabilities("fake", ("E0",), (), False)
+
+    def __init__(self, outcome) -> None:
+        self.outcome = outcome
+
+    def fetch_matches(self, competition: str, season_start: int) -> pd.DataFrame:
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        return parse_matches_csv(self.outcome.encode(), competition, season_start)
+
+
+def test_unexpected_error_is_reported_and_the_run_continues(tmp_path) -> None:
+    conn = connect(tmp_path / "p.db"); init_db(conn)
+    out = load_history(conn, ScriptedSource(PermissionError("E0_2627.csv is open in Excel")),
+                       "E0", [2026], NOW)
+    assert out[0].failed is not None and "open in Excel" in out[0].failed
+
+
+def test_rows_the_source_no_longer_has_are_reported(tmp_path) -> None:
+    conn = connect(tmp_path / "p.db"); init_db(conn)
+    first = load_history(conn, ScriptedSource(NEW), "E0", [2026], NOW)
+    assert first[0].new_teams == ("Arsenal", "Chelsea", "Everton", "Fulham")
+    corrected = NEW.replace("01/11/2026,15:00,Everton", "02/11/2026,15:00,Everton")
+    second = load_history(conn, ScriptedSource(corrected), "E0", [2026], NOW)
+    assert second[0].missing_from_source == ("E0 2026-27 2026-11-01 Everton v Fulham",)
+    assert second[0].new_teams == ()
+
+
 def test_last_n_seasons() -> None:
     assert last_n_seasons(date(2026, 11, 7), 3) == [2024, 2025, 2026]
 

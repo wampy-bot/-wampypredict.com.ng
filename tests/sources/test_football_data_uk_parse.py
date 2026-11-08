@@ -53,6 +53,25 @@ def test_a_web_page_instead_of_a_data_file_is_a_source_error() -> None:
         parse_matches_csv(page, "E0", 2026)
 
 
+def test_decimal_in_a_count_column_is_a_source_error() -> None:
+    text = NEW.replace("H,M Oliver,1.85,0.92,15,", "H,M Oliver,1.85,0.92,15.5,")
+    with pytest.raises(SourceError, match="whole numbers"):
+        parse_matches_csv(text.encode(), "E0", 2026)
+
+
+def test_kickoff_in_the_clock_change_hour_has_no_time_but_the_row_stays() -> None:
+    text = NEW.replace("01/11/2026,15:00", "25/10/2026,01:30")  # 01:30 happens twice that night
+    df = parse_matches_csv(text.encode(), "E0", 2026)
+    assert len(df) == 2
+    assert df.iloc[1].kickoff_utc is None
+
+
+def test_byte_undefined_in_windows_1252_still_decodes() -> None:
+    content = OLD.encode().replace(b"Leicester", b"Leic\x81ester")
+    df = parse_matches_csv(content, "E0", 2017)
+    assert len(df) == 1 and df.iloc[0].away_team.startswith("Leic")
+
+
 def test_windows_1252_names_decode() -> None:
     text = OLD.replace("Leicester", "Atlético")
     df = parse_matches_csv(text.encode("cp1252"), "E0", 2017)
