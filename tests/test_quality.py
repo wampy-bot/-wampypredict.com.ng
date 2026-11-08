@@ -19,24 +19,38 @@ def test_clean_data_passes_untouched() -> None:
     assert len(result.clean) == 2
 
 
-def test_impossible_rows_are_removed_with_errors() -> None:
+def test_result_problems_still_remove_the_row() -> None:
     df = base()
-    df.loc[0, "home_sot"] = 99          # more than 15 shots
     df.loc[1, "ht_home_goals"] = 3      # final score was 0-0
+    df.loc[0, "home_goals"] = pd.NA
     result = check_matches(df)
-    assert kinds(result) == ["ht_above_ft", "sot_above_shots"]
+    assert kinds(result) == ["ht_above_ft", "no_result"]
     assert all(i.level == "error" for i in result.issues)
     assert result.clean.empty
     assert result.issues[0].row.startswith("E0 2026-27 ")
 
 
-def test_missing_result_and_negative_values_are_errors() -> None:
+def test_impossible_stats_are_blanked_but_the_result_is_kept() -> None:
     df = base()
-    df.loc[0, "home_goals"] = pd.NA
+    df.loc[0, "away_sot"] = 9           # away side had 8 shots
     df.loc[1, "away_fouls"] = -1
     result = check_matches(df)
-    assert kinds(result) == ["negative_value", "no_result"]
-    assert result.clean.empty
+    assert kinds(result) == ["negative_value", "sot_above_shots"]
+    assert all(i.level == "warning" for i in result.issues)
+    assert len(result.clean) == 2
+    arsenal = result.clean.iloc[0]
+    assert pd.isna(arsenal.away_sot) and pd.isna(arsenal.away_shots)
+    assert (arsenal.home_shots, arsenal.home_sot, arsenal.home_goals) == (15, 6, 2)
+    assert pd.isna(result.clean.iloc[1].away_fouls)
+
+
+def test_negative_goals_are_still_an_error() -> None:
+    df = base()
+    df.loc[1, "ht_away_goals"] = -1
+    result = check_matches(df)
+    assert kinds(result) == ["negative_value"]
+    assert result.issues[0].level == "error"
+    assert len(result.clean) == 1
 
 
 def test_blank_team_is_an_error() -> None:
