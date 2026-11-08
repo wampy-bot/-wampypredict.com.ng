@@ -15,6 +15,19 @@ uv sync          # create .venv and install dependencies
 uv run pytest    # run the tests
 ```
 
+## Load the data
+
+```powershell
+uv run fpred load-history --competition E0 --seasons 10   # download and load 10 Premier League seasons
+uv run fpred status                                        # show what is loaded
+```
+
+Downloads are kept untouched in `data/raw/`; the database is `data/football.db`.
+Running `load-history` again is safe: it updates rows instead of duplicating them.
+Rows that fail the quality checks are left out and listed in the output.
+
+Tests that use the internet are skipped by default. Run them with `uv run pytest -m network`.
+
 ## Rules
 
 - Predictions use only data available before kickoff.

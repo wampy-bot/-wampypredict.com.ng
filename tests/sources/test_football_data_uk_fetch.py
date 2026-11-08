@@ -46,6 +46,13 @@ def test_current_season_always_refreshed(tmp_path) -> None:
     assert len(fetch.calls) == 2
 
 
+def test_unreadable_download_is_not_stored(tmp_path) -> None:
+    src, fetch = make(tmp_path, b"<html>error page</html>")
+    with pytest.raises(SourceError):
+        src.fetch_matches("E0", 2017)
+    assert not RawStore(tmp_path).has("football_data_uk", "E0_1718.csv")
+
+
 def test_fetch_error_propagates_as_source_error(tmp_path) -> None:
     def boom(url: str) -> bytes:
         raise SourceError(f"HTTP 429 for {url}")

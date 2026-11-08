@@ -52,6 +52,7 @@ _COLUMN_MAP: dict[str, str] = {
     "away_xg": "AxG",
 }
 _FLOAT_COLUMNS = ("home_xg", "away_xg")
+_REQUIRED_COLUMNS = ("Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG")
 
 
 def season_code(season_start: int) -> str:
@@ -108,7 +109,13 @@ def _kickoffs_utc(dates: pd.Series, times: pd.Series | None) -> pd.Series:
 
 def parse_matches_csv(content: bytes, competition: str, season_start: int) -> pd.DataFrame:
     """Turn one football-data.co.uk season file into the canonical match table."""
-    raw = pd.read_csv(io.StringIO(_decode(content)), dtype=str)
+    try:
+        raw = pd.read_csv(io.StringIO(_decode(content)), dtype=str)
+    except (pd.errors.ParserError, pd.errors.EmptyDataError) as exc:
+        raise SourceError(f"not a football-data.co.uk match file: {exc}") from exc
+    missing = [c for c in _REQUIRED_COLUMNS if c not in raw.columns]
+    if missing:
+        raise SourceError(f"not a football-data.co.uk match file (missing columns: {missing})")
     raw = raw[raw["HomeTeam"].notna() & raw["HomeTeam"].str.strip().ne("")]
     raw = raw.reset_index(drop=True)
 
@@ -167,12 +174,12 @@ class FootballDataUK:
     def fetch_matches(self, competition: str, season_start: int) -> pd.DataFrame:
         name = f"{competition}_{season_code(season_start)}.csv"
         is_current = season_start >= current_season_start(self._today())
-        if is_current or not self._raw.has(SOURCE_NAME, name):
-            url = match_url(competition, season_start)
-            content = self._fetch(url)
-            self._raw.save(SOURCE_NAME, name, content, url, self._now())
-            log.info("downloaded %s (%d bytes)", url, len(content))
-        else:
-            content = self._raw.read(SOURCE_NAME, name)
+        if not is_current and self._raw.has(SOURCE_NAME, name):
             log.info("using stored %s", name)
-        return parse_matches_csv(content, competition, season_start)
+            return parse_matches_csv(self._raw.read(SOURCE_NAME, name), competition, season_start)
+        url = match_url(competition, season_start)
+        content = self._fetch(url)
+        matches = parse_matches_csv(content, competition, season_start)  # store only readable files
+        self._raw.save(SOURCE_NAME, name, content, url, self._now())
+        log.info("downloaded %s (%d bytes)", url, len(content))
+        return matches

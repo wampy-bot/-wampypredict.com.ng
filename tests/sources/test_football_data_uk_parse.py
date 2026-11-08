@@ -3,7 +3,7 @@ from datetime import date
 import pandas as pd
 import pytest
 
-from fpred.sources.base import CANONICAL_MATCH_COLUMNS
+from fpred.sources.base import CANONICAL_MATCH_COLUMNS, SourceError
 from fpred.sources.football_data_uk import (
     current_season_start, match_url, parse_matches_csv, season_code, season_label,
 )
@@ -45,6 +45,12 @@ def test_old_format_two_digit_year_no_time_no_xg() -> None:
     assert row.season == "2017-18"
     assert pd.isna(row.home_xg)
     assert row.home_shots == 27
+
+
+def test_a_web_page_instead_of_a_data_file_is_a_source_error() -> None:
+    page = b"<!DOCTYPE html><html><body>Just a moment...</body></html>"
+    with pytest.raises(SourceError, match="not a football-data.co.uk match file"):
+        parse_matches_csv(page, "E0", 2026)
 
 
 def test_windows_1252_names_decode() -> None:

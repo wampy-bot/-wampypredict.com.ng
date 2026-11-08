@@ -1,3 +1,5 @@
+Superseded by docs/superpowers/specs/2026-11-07-football-predictor-design.md where they differ.
+
 # Architecture and roadmap
 
 ## System overview

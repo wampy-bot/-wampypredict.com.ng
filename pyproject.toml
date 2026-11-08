@@ -9,6 +9,9 @@ dependencies = [
     "tzdata>=2026.6",
 ]
 
+[project.scripts]
+fpred = "fpred.cli:main"
+
 [build-system]
 requires = ["uv_build>=0.13.6,<0.14.0"]
 build-backend = "uv_build"
@@ -20,3 +23,5 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["network: hits the real internet"]
+addopts = "-m 'not network'"

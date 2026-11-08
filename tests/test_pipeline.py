@@ -1,0 +1,34 @@
+from datetime import date, datetime, timezone
+
+import pandas as pd
+
+from fpred.db.connection import connect, init_db
+from fpred.pipeline import last_n_seasons, load_history
+from fpred.sources.base import SourceCapabilities, SourceError
+from fpred.sources.football_data_uk import parse_matches_csv
+from tests.samples import NEW, OLD
+
+NOW = datetime(2026, 11, 7, tzinfo=timezone.utc)
+
+
+class FakeSource:
+    capabilities = SourceCapabilities("fake", ("E0",), (), False)
+
+    def fetch_matches(self, competition: str, season_start: int) -> pd.DataFrame:
+        if season_start == 2025:
+            raise SourceError("HTTP 503 for https://example/2526/E0.csv")
+        text = OLD if season_start == 2017 else NEW
+        return parse_matches_csv(text.encode(), competition, season_start)
+
+
+def test_last_n_seasons() -> None:
+    assert last_n_seasons(date(2026, 11, 7), 3) == [2024, 2025, 2026]
+
+
+def test_one_failed_season_does_not_stop_the_rest(tmp_path) -> None:
+    conn = connect(tmp_path / "p.db"); init_db(conn)
+    out = load_history(conn, FakeSource(), "E0", [2017, 2025, 2026], NOW)
+    assert [s.season for s in out] == ["2017-18", "2025-26", "2026-27"]
+    assert out[1].failed is not None and "2526/E0.csv" in out[1].failed
+    assert (out[0].inserted, out[2].inserted) == (1, 2)
+    assert conn.execute("SELECT COUNT(*) FROM matches").fetchone()[0] == 3
