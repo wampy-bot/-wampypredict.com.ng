@@ -138,6 +138,9 @@ Not covered by any free source found: other countries, including Nigeria's NPFL.
 - Separate tables for matches, match stats, odds, referees, fixtures, predictions (frozen), outcomes,
   user-entered odds, Forebet picks and the owner's "disagree" flags.
 - Quality checks run after each load: duplicates, missing stats, impossible values (e.g. shots on target > shots).
+- A row whose result is valid but whose stats are impossible keeps its result; only the
+  inconsistent stat pair is blanked, with a warning. Rows with a missing or impossible result
+  (or no team) are still left out. **(owner, 2026-11-08; first task of build step 2)**
 
 ## 9. Prediction
 
@@ -215,16 +218,20 @@ next 7 days, settle finished matches. If the PC was off, the next run catches up
 
 ## 11. Build order (design call)
 
-1. Premier League history and data checks. (Project skeleton already exists: uv project `fpred`, `src/fpred/config.py`, 4 passing tests.)
-2. Replay and scoring system, with bookmaker benchmarks.
-3. Goals model for the Premier League.
-4. Corners and fouls, then red cards and woodwork.
-5. Fixtures, daily job and frozen predictions.
-6. API (FastAPI) and phone web app (React, TypeScript, Vite): fixtures, match, slip.
-7. Report card, Forebet entry, "disagree" flags. This must be ready before the one-month test starts.
-8. The other 21 tier-1 divisions.
-9. Champions League and Europa League.
-10. Tier-2 countries.
+Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
+
+1. Premier League history and data checks. **Done** (merged to main 2026-11-08).
+2. Goals model for the Premier League, checked by walk-forward replay against bookmaker
+   benchmarks (1X2, double chance, O/U 1.5 and 2.5, BTTS, team over 0.5, handicap).
+3. First Chrome page: upcoming Premier League fixtures (football-data.co.uk `fixtures.csv`) with
+   the goal-market predictions and their plain "why", served by FastAPI on the home network with a PIN.
+4. Count markets added to the page: corners, total cards, total shots, shots on target, saves,
+   fouls, red cards, woodwork, with the 60/75/80% confidence ladder.
+5. Slip builder, daily job and frozen predictions.
+6. Report card, Forebet entry, "disagree" flags. This must be ready before the one-month test starts.
+7. The other 21 tier-1 divisions.
+8. Champions League and Europa League.
+9. Tier-2 countries.
 
 Tech stack: Python 3.12 and uv, pandas, numpy, scipy, statsmodels, SQLite, FastAPI, React with
 TypeScript and Vite, pytest, vitest.
