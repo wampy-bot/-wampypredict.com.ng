@@ -37,6 +37,13 @@ def test_changing_a_later_score_does_not_change_earlier_predictions(tmp_path) ->
     assert before[earlier].home.equals(after[earlier].home)
 
 
+def test_replay_passes_the_prior_strength_on(tmp_path) -> None:
+    conn = league_db(tmp_path, simulate_league(seasons=3)[0])
+    loose = replay(conn, "E0", ["2022-23"], prior_strength=0.5)
+    tight = replay(conn, "E0", ["2022-23"], prior_strength=50.0)
+    assert not loose.home.equals(tight.home)
+
+
 def test_weeks_with_too_little_history_are_skipped(tmp_path) -> None:
     conn = league_db(tmp_path, simulate_league(seasons=1)[0])
     out = replay(conn, "E0", ["2020-21"], min_training=150)

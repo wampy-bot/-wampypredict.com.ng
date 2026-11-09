@@ -24,6 +24,7 @@ name = "fpred"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "numpy" },
     { name = "pandas" },
     { name = "scipy" },
     { name = "tzdata" },
@@ -36,6 +37,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "numpy", specifier = ">=2.5.4" },
     { name = "pandas", specifier = ">=3.1.1" },
     { name = "scipy", specifier = ">=1.18.1" },
     { name = "tzdata", specifier = ">=2026.6" },

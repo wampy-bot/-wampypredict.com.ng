@@ -13,7 +13,13 @@ from datetime import date
 import pandas as pd
 
 from fpred.markets.goals_markets import goal_markets, half_markets
-from fpred.models.goals import first_half_share, fit_goals, score_grid, training_matches
+from fpred.models.goals import (
+    PRIOR_STRENGTH,
+    first_half_share,
+    fit_goals,
+    score_grid,
+    training_matches,
+)
 
 log = logging.getLogger(__name__)
 
@@ -41,7 +47,8 @@ MIN_TRAINING_MATCHES = 150  # about 15 rounds; fewer and the fit is mostly guess
 
 def replay(conn: sqlite3.Connection, competition: str, seasons: list[str],
            xi: float = 0.0019, window_days: int = 1095,
-           min_training: int = MIN_TRAINING_MATCHES) -> pd.DataFrame:
+           min_training: int = MIN_TRAINING_MATCHES,
+           prior_strength: float = PRIOR_STRENGTH) -> pd.DataFrame:
     """One row per stored match in ``seasons``: the result plus every predicted market.
 
     Weeks with fewer than ``min_training`` earlier matches are skipped (and logged).
@@ -62,7 +69,7 @@ def replay(conn: sqlite3.Connection, competition: str, seasons: list[str],
             log.warning("only %d matches before %s (need %d); %d matches not predicted",
                         len(training), monday, min_training, len(week))
             continue
-        params = fit_goals(training, monday, xi)
+        params = fit_goals(training, monday, xi, prior_strength)
         share = first_half_share(conn, competition, monday, window_days)
         for match in week.to_dict("records"):
             home, away = match["home_team"], match["away_team"]

@@ -24,7 +24,8 @@ uv run fpred status                                        # show what is loaded
 
 Downloads are kept untouched in `data/raw/`; the database is `data/football.db`.
 Running `load-history` again is safe: it updates rows instead of duplicating them.
-Rows that fail the quality checks are left out and listed in the output.
+Rows with a missing or impossible result are left out; impossible stats are blanked and the
+result is kept. Every issue is listed in the output.
 
 Tests that use the internet are skipped by default. Run them with `uv run pytest -m network`.
 

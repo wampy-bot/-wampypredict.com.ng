@@ -74,6 +74,13 @@ def test_unseen_team_gets_the_weak_team_prior() -> None:
     assert p.rating("A") == (0.3, -0.3, True)
 
 
+def test_stronger_prior_pulls_ratings_together() -> None:
+    df = as_training(simulate_league(seasons=3)[0])
+    loose = fit_goals(df, as_of=date(2023, 7, 1), prior_strength=0.5).attack
+    tight = fit_goals(df, as_of=date(2023, 7, 1), prior_strength=50.0).attack
+    assert max(tight.values()) - min(tight.values()) < max(loose.values()) - min(loose.values())
+
+
 def test_a_team_with_one_bad_match_gets_a_sane_rating() -> None:
     df = as_training(simulate_league(seasons=2)[0])
     debut = pd.DataFrame([{"match_date": "2022-06-01", "home_team": "T19",

@@ -117,7 +117,8 @@ def _tau(x: np.ndarray, y: np.ndarray, lam: np.ndarray, mu: np.ndarray, rho: flo
     return tau, d_ll, d_lm, d_rho
 
 
-def fit_goals(matches: pd.DataFrame, as_of: date, xi: float = 0.0019) -> GoalsParams:
+def fit_goals(matches: pd.DataFrame, as_of: date, xi: float = 0.0019,
+              prior_strength: float = PRIOR_STRENGTH) -> GoalsParams:
     """Fit team strengths on matches strictly before ``as_of``."""
     dates = pd.to_datetime(matches["match_date"])
     df = matches[dates < pd.Timestamp(as_of)]
@@ -157,14 +158,14 @@ def fit_goals(matches: pd.DataFrame, as_of: date, xi: float = 0.0019) -> GoalsPa
             loglik = x * log_lam - lam + y * log_mu - mu - const + np.log(tau)
             off_attack = attack - attack_centre
             off_defence = defence - defence.mean() - defence_offset
-            value = -np.sum(w * loglik) + PRIOR_STRENGTH * (
+            value = -np.sum(w * loglik) + prior_strength * (
                 np.sum(off_attack**2) + np.sum(off_defence**2))
             g_lam = -w * (x - lam + d_ll / tau)          # d value / d log_lam, per match
             g_mu = -w * (y - mu + d_lm / tau)            # d value / d log_mu, per match
             g_attack = (np.bincount(h, g_lam, n) + np.bincount(a, g_mu, n)
-                        + 2 * PRIOR_STRENGTH * off_attack)
+                        + 2 * prior_strength * off_attack)
             g_defence = (np.bincount(a, g_lam, n) + np.bincount(h, g_mu, n)
-                         + 2 * PRIOR_STRENGTH * (off_defence - off_defence.mean()))
+                         + 2 * prior_strength * (off_defence - off_defence.mean()))
             grad = np.concatenate([
                 g_attack[: n - 1] - g_attack[n - 1],
                 g_defence,
