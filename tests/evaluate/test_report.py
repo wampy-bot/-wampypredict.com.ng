@@ -65,3 +65,17 @@ def test_write_report(tmp_path) -> None:
     write_report(build_report(predictions(), odds()), path)
     text = path.read_text(encoding="utf-8")
     assert text.startswith("# Replay report") and "| 1X2 |" in text
+
+
+def test_write_tuning_report(tmp_path) -> None:
+    from fpred.evaluate.report import write_tuning_report
+    from fpred.evaluate.tuning import GoalsSettings, TuningResult
+    from fpred.models.calibration import IDENTITY
+    report = build_report(predictions(), odds())
+    settings = GoalsSettings(1.0, {"over_2.5": IDENTITY}, {"1X2": "not reliable yet"},
+                             ["2020-21"], ["2023-24"], "2026-11-09T00:00:00Z")
+    result = TuningResult(settings, {0.5: 1.0, 1.0: 0.9}, report, report)
+    path = tmp_path / "t.md"
+    write_tuning_report(result, path)
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("# Tuning report") and "| 1.0 |" in text

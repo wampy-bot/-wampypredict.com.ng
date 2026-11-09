@@ -61,3 +61,17 @@ def test_a_failed_season_gives_exit_code_1(tmp_path, capsys) -> None:
                 paths=get_paths(tmp_path), fetcher=flaky, today=date(2026, 11, 7))
     assert code == 1
     assert "2025-26" in capsys.readouterr().out
+
+
+def test_tune_writes_settings_and_report(tmp_path, capsys) -> None:
+    paths = get_paths(tmp_path)
+    paths.ensure()
+    conn = connect(paths.db); init_db(conn)
+    upsert_matches(conn, simulate_league(seasons=6, start_year=2021)[0], "football_data_uk",
+                   datetime(2026, 11, 9, tzinfo=timezone.utc))
+    conn.close()
+    assert main(["tune", "--test-seasons", "1", "--tuning-seasons", "2"],
+                paths=paths, today=date(2026, 11, 9)) == 0
+    assert paths.goals_settings.is_file()
+    assert (tmp_path / "reports" / "tuning_E0.md").is_file()
+    assert "prior strength" in capsys.readouterr().out

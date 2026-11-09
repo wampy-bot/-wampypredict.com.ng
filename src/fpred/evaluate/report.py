@@ -4,12 +4,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
 
 from fpred.evaluate.metrics import brier, calibration_table, implied_probabilities, log_loss
 from fpred.evaluate.outcomes import BINARY_MARKETS, half_time_goals, outcome, usable_rows
+
+if TYPE_CHECKING:  # tuning imports this module, so import its types for checking only
+    from fpred.evaluate.tuning import TuningResult
 
 SUMMARY_COLUMNS = ["market", "matches", "invalid", "model_log_loss", "base_log_loss", "verdict",
                    "model_brier", "book_matches", "book_log_loss_model", "book_log_loss",
@@ -151,5 +155,60 @@ def write_report(report: ReplayReport, path: Path) -> None:
         parts += ["", f"## Calibration: {market}", "",
                   "When the model said a chance in this range, how often did it happen?", "",
                   markdown_table(table)]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(parts) + "\n", encoding="utf-8")
+
+
+def tuning_table(result: TuningResult) -> pd.DataFrame:
+    """Per market on the test seasons: log loss before and after calibration, baseline, verdict."""
+    before = result.before.summary.set_index("market")
+    after = result.after.summary.set_index("market")
+    rows = []
+    for market in after.index:
+        rows.append({
+            "market": market,
+            "matches": int(after.loc[market, "matches"]),
+            "before": float(before.loc[market, "model_log_loss"]) if market in before.index
+            else np.nan,
+            "after": float(after.loc[market, "model_log_loss"]),
+            "guess_average": float(after.loc[market, "base_log_loss"]),
+            "bookmakers": float(after.loc[market, "book_log_loss"]),
+            "verdict": after.loc[market, "verdict"],
+        })
+    return pd.DataFrame(rows)
+
+
+def write_tuning_report(result: TuningResult, path: Path) -> None:
+    """Write the tuning report as Markdown."""
+    settings = result.settings
+    strengths = pd.DataFrame({"prior_strength": [str(s) for s in result.by_strength],
+                              "1X2_log_loss": list(result.by_strength.values())})
+    calibrations = pd.DataFrame([{"market": m, "a": c.a, "b": c.b, "fitted_on": c.n}
+                                 for m, c in settings.calibrations.items()])
+    parts = [
+        "# Tuning report",
+        "",
+        f"Settings were chosen on {', '.join(settings.tuning_seasons)} only and judged on "
+        f"{', '.join(settings.test_seasons)}, which played no part in choosing them. "
+        f"Chosen prior strength: {settings.prior_strength}. Created {settings.created_utc}.",
+        "",
+        "## Prior strength (tuning seasons, 1X2 log loss, lower is better)",
+        "",
+        markdown_table(strengths),
+        "",
+        "## Test seasons: before and after calibration",
+        "",
+        "Lower log loss is better. A market is \"tested: beats guessing\" only if its calibrated "
+        "log loss is below always guessing the average.",
+        "",
+        markdown_table(tuning_table(result)),
+        "",
+        "## Calibrations (fitted on the tuning seasons)",
+        "",
+        "Calibrated chance = sigmoid(a + b x logit(chance)). b below 1 means the raw model was "
+        "over-confident; fitted_on 0 means too few examples, so no correction.",
+        "",
+        markdown_table(calibrations),
+    ]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(parts) + "\n", encoding="utf-8")

@@ -40,6 +40,17 @@ writes the full report, with calibration tables, to `reports/replay_E0.md`. Lowe
 better; `base_log_loss` is "always guess the average", and the `book` columns are the bookmakers'
 average (closing) odds with their margin removed.
 
+## Tune the model
+
+```powershell
+uv run fpred tune   # choose settings on older seasons, judge them on the last 4 seasons
+```
+
+Settings are chosen on the 3 seasons before the test seasons only, then judged on the last 4
+seasons, which play no part in choosing them. The command saves the settings and an honest label
+per market ("tested: beats guessing" or "not reliable yet") to `data/goals_settings.json` and
+writes `reports/tuning_E0.md`.
+
 ## Rules
 
 - Predictions use only data available before kickoff.

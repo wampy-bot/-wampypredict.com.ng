@@ -1,4 +1,4 @@
-"""Command line: ``fpred load-history``, ``fpred status`` and ``fpred replay``.
+"""Command line: ``fpred load-history``, ``status``, ``replay`` and ``tune``.
 
 This is the only module that prints; everything else logs.
 """
@@ -15,7 +15,14 @@ from fpred.db.matches import season_counts
 from fpred.db.odds import benchmark_odds
 from fpred.db.teams import list_unmatched
 from fpred.evaluate.replay import replay
-from fpred.evaluate.report import build_report, markdown_table, write_report
+from fpred.evaluate.report import (
+    build_report,
+    markdown_table,
+    tuning_table,
+    write_report,
+    write_tuning_report,
+)
+from fpred.evaluate.tuning import save_settings, tune
 from fpred.logging_setup import setup_logging
 from fpred.pipeline import last_n_seasons, load_history
 from fpred.sources.football_data_uk import FootballDataUK, season_label
@@ -36,7 +43,35 @@ def _parser() -> argparse.ArgumentParser:
     check.add_argument("--competition", default="E0", type=str.upper,
                        choices=FootballDataUK.capabilities.competitions)
     check.add_argument("--seasons", type=int, default=4, help="how many seasons, ending with this one")
+    tuning = commands.add_parser("tune", help="choose settings on older seasons, judge on recent ones")
+    tuning.add_argument("--competition", default="E0", type=str.upper,
+                        choices=FootballDataUK.capabilities.competitions)
+    tuning.add_argument("--test-seasons", type=int, default=4,
+                        help="recent seasons used only to judge the result")
+    tuning.add_argument("--tuning-seasons", type=int, default=3,
+                        help="older seasons, just before the test seasons, used to choose settings")
     return parser
+
+
+def _tune(conn: sqlite3.Connection, paths: Paths, competition: str, test_seasons: int,
+          tuning_seasons: int, today: date) -> int:
+    labels = [season_label(s) for s in last_n_seasons(today, test_seasons + tuning_seasons)]
+    tuning_labels, test_labels = labels[:tuning_seasons], labels[tuning_seasons:]
+    try:
+        result = tune(conn, competition, tuning_labels, test_labels, datetime.now(timezone.utc))
+    except ValueError as exc:
+        print(f"Can't tune: {exc}. Run: uv run fpred load-history")
+        return 1
+    save_settings(result.settings, paths.goals_settings)
+    report_path = paths.reports / f"tuning_{competition}.md"
+    write_tuning_report(result, report_path)
+    print(f"Chosen prior strength: {result.settings.prior_strength} "
+          f"(chosen on {tuning_labels[0]} to {tuning_labels[-1]}; "
+          f"judged on {test_labels[0]} to {test_labels[-1]}).")
+    print(markdown_table(tuning_table(result)))
+    print(f"Settings: {paths.goals_settings}")
+    print(f"Full report: {report_path}")
+    return 0
 
 
 def _replay(conn: sqlite3.Connection, paths: Paths, competition: str, seasons: int,
@@ -108,6 +143,8 @@ def main(argv: list[str] | None = None, *, paths: Paths | None = None,
                                  fetcher or http_get, day)
         if args.command == "replay":
             return _replay(conn, paths, args.competition, args.seasons, day)
+        if args.command == "tune":
+            return _tune(conn, paths, args.competition, args.test_seasons, args.tuning_seasons, day)
         return _status(conn)
     finally:
         conn.close()
