@@ -50,7 +50,7 @@ def test_broken_probabilities_are_counted_not_hidden() -> None:
 
 def test_each_market_gets_an_honest_verdict() -> None:
     s = build_report(predictions(), odds()).summary.set_index("market")
-    assert s.loc["over_2.5", "verdict"] == "beats guessing"      # 0.602 vs 0.693
+    assert s.loc["over_2.5", "verdict"] == "tested: beats guessing"   # 0.602 vs 0.693
     assert s.loc["1X2", "verdict"] == "not reliable yet"         # 0.831 vs 0.693
 
 

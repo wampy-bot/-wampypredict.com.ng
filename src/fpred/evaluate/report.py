@@ -14,7 +14,7 @@ from fpred.evaluate.outcomes import BINARY_MARKETS, half_time_goals, outcome, us
 SUMMARY_COLUMNS = ["market", "matches", "invalid", "model_log_loss", "base_log_loss", "verdict",
                    "model_brier", "book_matches", "book_log_loss_model", "book_log_loss",
                    "book_brier_model", "book_brier"]
-BEATS = "beats guessing"
+BEATS = "tested: beats guessing"
 NOT_YET = "not reliable yet"
 
 

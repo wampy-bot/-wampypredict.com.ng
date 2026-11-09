@@ -32,6 +32,10 @@ class Paths:
         return self.data / "football.db"
 
     @property
+    def goals_settings(self) -> Path:
+        return self.data / "goals_settings.json"
+
+    @property
     def reports(self) -> Path:
         return self.root / "reports"
 
