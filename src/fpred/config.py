@@ -31,9 +31,14 @@ class Paths:
     def db(self) -> Path:
         return self.data / "football.db"
 
+    @property
+    def reports(self) -> Path:
+        return self.root / "reports"
+
     def ensure(self) -> None:
-        """Create the data folders if they are missing."""
+        """Create the data and report folders if they are missing."""
         self.raw.mkdir(parents=True, exist_ok=True)
+        self.reports.mkdir(parents=True, exist_ok=True)
 
 
 def get_paths(root: Path | None = None) -> Paths:

@@ -28,6 +28,17 @@ Rows that fail the quality checks are left out and listed in the output.
 
 Tests that use the internet are skipped by default. Run them with `uv run pytest -m network`.
 
+## Check the model
+
+```powershell
+uv run fpred replay --seasons 4   # replay the last 4 seasons week by week and score every market
+```
+
+Every replayed prediction uses only matches played before it. The command prints a summary and
+writes the full report, with calibration tables, to `reports/replay_E0.md`. Lower log loss is
+better; `base_log_loss` is "always guess the average", and the `book` columns are the bookmakers'
+average (closing) odds with their margin removed.
+
 ## Rules
 
 - Predictions use only data available before kickoff.

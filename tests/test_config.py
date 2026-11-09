@@ -13,6 +13,7 @@ def test_paths_live_under_the_data_folder(tmp_path: Path) -> None:
     assert paths.data == tmp_path / "data"
     assert paths.raw == tmp_path / "data" / "raw"
     assert paths.db == tmp_path / "data" / "football.db"
+    assert paths.reports == tmp_path / "reports"
 
 
 def test_ensure_creates_the_raw_folder(tmp_path: Path) -> None:
@@ -21,6 +22,7 @@ def test_ensure_creates_the_raw_folder(tmp_path: Path) -> None:
     paths.ensure()
 
     assert paths.raw.is_dir()
+    assert paths.reports.is_dir()
 
 
 def test_default_root_is_the_project_root() -> None:

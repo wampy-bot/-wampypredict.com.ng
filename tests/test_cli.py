@@ -1,9 +1,12 @@
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 
 from fpred.cli import main
 from fpred.config import get_paths
+from fpred.db.connection import connect, init_db
+from fpred.db.matches import upsert_matches
+from tests.synthetic import simulate_league
 from fpred.sources.base import SourceError
 from tests.samples import NEW, OLD
 
@@ -34,6 +37,19 @@ def test_competition_code_is_case_insensitive_and_checked(tmp_path, capsys) -> N
     assert "E0  2026-27" in out and "e0" not in out
     with pytest.raises(SystemExit):
         main(["load-history", "--competition", "XX"], paths=paths, fetcher=fake_fetch)
+
+
+def test_replay_writes_the_report(tmp_path, capsys) -> None:
+    paths = get_paths(tmp_path)
+    paths.ensure()
+    conn = connect(paths.db); init_db(conn)
+    upsert_matches(conn, simulate_league(seasons=4, start_year=2023)[0], "football_data_uk",
+                   datetime(2026, 11, 8, tzinfo=timezone.utc))
+    conn.close()
+    assert main(["replay", "--competition", "E0", "--seasons", "1"],
+                paths=paths, today=date(2026, 11, 8)) == 0
+    assert (tmp_path / "reports" / "replay_E0.md").is_file()
+    assert "1X2" in capsys.readouterr().out
 
 
 def test_a_failed_season_gives_exit_code_1(tmp_path, capsys) -> None:

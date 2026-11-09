@@ -12,6 +12,7 @@ dist/
 
 # Downloaded and generated data: rebuildable, so not committed
 data/
+reports/
 
 # Brainstorming mockups (local only)
 .superpowers/
