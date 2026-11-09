@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -10,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from fpred.evaluate.metrics import brier, calibration_table, implied_probabilities, log_loss
+from fpred.evaluate.outcomes import BINARY_MARKETS, half_time_goals, outcome, usable_rows
 
 SUMMARY_COLUMNS = ["market", "matches", "invalid", "model_log_loss", "base_log_loss", "verdict",
                    "model_brier", "book_matches", "book_log_loss_model", "book_log_loss",
@@ -31,27 +31,8 @@ class ReplayReport:
     little_data: int = 0  # predictions involving a team with little data
 
 
-def _ht(df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
-    return df["ht_home_goals"].astype(float), df["ht_away_goals"].astype(float)
-
-
 def _three_way(home: pd.Series, away: pd.Series) -> np.ndarray:
     return np.where(home > away, 0, np.where(home == away, 1, 2))
-
-
-# binary market -> (needs half-time score, did it happen?)
-_BINARY: dict[str, tuple[bool, Callable[[pd.DataFrame], pd.Series]]] = {
-    "over_1.5": (False, lambda d: d.home_goals + d.away_goals >= 2),
-    "over_2.5": (False, lambda d: d.home_goals + d.away_goals >= 3),
-    "btts_yes": (False, lambda d: (d.home_goals > 0) & (d.away_goals > 0)),
-    "home_over_0.5": (False, lambda d: d.home_goals > 0),
-    "away_over_0.5": (False, lambda d: d.away_goals > 0),
-    "h1_over_1.5": (True, lambda d: _ht(d)[0] + _ht(d)[1] >= 2),
-    "either_half_over_2.5": (True, lambda d: (_ht(d)[0] + _ht(d)[1] >= 3)
-                             | (d.home_goals + d.away_goals - _ht(d)[0] - _ht(d)[1] >= 3)),
-    "home_any_half_over_2.5": (True, lambda d: (_ht(d)[0] >= 3) | (d.home_goals - _ht(d)[0] >= 3)),
-    "away_any_half_over_2.5": (True, lambda d: (_ht(d)[1] >= 3) | (d.away_goals - _ht(d)[1] >= 3)),
-}
 
 
 def _book_probabilities(odds: pd.DataFrame, market: str, selections: list[str]) -> pd.DataFrame:
@@ -110,22 +91,18 @@ def build_report(predictions: pd.DataFrame, odds: pd.DataFrame) -> ReplayReport:
     if isinstance(has_ht, pd.Series) and has_ht.any() and {"ht_home", "ht_draw", "ht_away"} <= set(
             predictions.columns):
         ht = predictions[has_ht]
-        outcomes = _three_way(*_ht(ht))
+        outcomes = _three_way(*half_time_goals(ht))
         probs = ht[["ht_home", "ht_draw", "ht_away"]].to_numpy(dtype=float)
         rows.append(_score("HT 1X2", probs, outcomes, ht.match_id, None))
         calibration["ht_home"] = calibration_table(probs[:, 0], outcomes == 0)
 
     over_book = _book_probabilities(odds, "OU2.5", ["under", "over"])
-    for market, (needs_ht, happened) in _BINARY.items():
-        if market not in predictions.columns:
+    for market in BINARY_MARKETS:
+        rows_used = usable_rows(predictions, market)
+        if rows_used.empty:
             continue
-        rows_used = predictions
-        if needs_ht:
-            if not isinstance(has_ht, pd.Series) or not has_ht.any():
-                continue
-            rows_used = predictions[has_ht]
         p = rows_used[market].to_numpy(dtype=float)
-        outcomes = happened(rows_used).to_numpy(dtype=int)
+        outcomes = outcome(rows_used, market)
         probs = np.column_stack([1 - p, p])
         rows.append(_score(market, probs, outcomes, rows_used.match_id,
                            over_book if market == "over_2.5" else None))
