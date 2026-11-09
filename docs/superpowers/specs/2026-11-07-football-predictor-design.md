@@ -231,7 +231,15 @@ Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
 
 1. Premier League history and data checks. **Done** (merged to main 2026-11-08).
 2. Goals model for the Premier League, checked by walk-forward replay against bookmaker
-   benchmarks (1X2, double chance, O/U 1.5 and 2.5, BTTS, team over 0.5, handicap).
+   benchmarks (1X2, double chance, O/U 1.5 and 2.5, BTTS, team over 0.5, handicap). **Built**
+   (branch `phase-2-goals-model`); first replay 2023-24..2026-27: 1X2, half-time result, home to
+   score and the single-team "3+ in a half" beat "always guess the average"; over/under, BTTS,
+   first-half over 1.5 and "3 goals in any half" did not (over-confident).
+2b. Tuning **(owner, 2026-11-09)**, before the Chrome page: hold back extreme ratings for teams
+   with little data; choose settings on older seasons only (up to 2022-23) and confirm on 2023-24
+   onward, so the test stays honest; correct markets the replay shows are miscalibrated; and give
+   every market an honest label, "tested: beats guessing" or "not reliable yet", which the Chrome
+   page must show next to its numbers.
 3. First Chrome page: upcoming Premier League fixtures (football-data.co.uk `fixtures.csv`) with
    the goal-market predictions and their plain "why", served by FastAPI on the home network with a PIN.
 4. Count markets added to the page: corners, total cards, total shots, shots on target, saves,
