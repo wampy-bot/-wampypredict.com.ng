@@ -52,6 +52,7 @@ def _replay(conn: sqlite3.Connection, paths: Paths, competition: str, seasons: i
     print(f"Replayed {len(predictions)} {competition} matches ({labels[0]} to {labels[-1]}). "
           "Lower is better; 'book' = bookmakers on the matches with odds.")
     print(markdown_table(report.summary))
+    print(f"{report.little_data} predictions involved a team with little data (fewer than 10 matches).")
     print(f"Full report: {path}")
     return 0
 

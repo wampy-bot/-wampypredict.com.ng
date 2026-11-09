@@ -31,8 +31,14 @@ def brier(probs: np.ndarray, outcomes: np.ndarray) -> float:
 
 
 def calibration_table(p: np.ndarray, hit: np.ndarray, bins: int = 10) -> pd.DataFrame:
-    """Per probability bucket: how many predictions, their average, and how often it happened."""
-    bucket = np.minimum((np.asarray(p) * bins).astype(int), bins - 1)
+    """Per probability bucket: how many predictions, their average, and how often it happened.
+
+    Predictions that aren't finite numbers are left out (the report counts them separately).
+    """
+    p, hit = np.asarray(p, dtype=float), np.asarray(hit, dtype=float)
+    finite = np.isfinite(p)
+    p, hit = p[finite], hit[finite]
+    bucket = np.minimum((p * bins).astype(int), bins - 1)
     df = pd.DataFrame({"bucket": bucket, "p": p, "hit": np.asarray(hit, dtype=float)})
     table = df.groupby("bucket").agg(matches=("p", "size"), predicted=("p", "mean"),
                                      observed=("hit", "mean")).reset_index()

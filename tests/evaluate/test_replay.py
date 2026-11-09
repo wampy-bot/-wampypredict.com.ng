@@ -37,6 +37,13 @@ def test_changing_a_later_score_does_not_change_earlier_predictions(tmp_path) ->
     assert before[earlier].home.equals(after[earlier].home)
 
 
+def test_weeks_with_too_little_history_are_skipped(tmp_path) -> None:
+    conn = league_db(tmp_path, simulate_league(seasons=1)[0])
+    out = replay(conn, "E0", ["2020-21"], min_training=150)
+    assert len(out) == 230                         # rounds 16-38: 150+ earlier matches
+    assert out.match_date.min() > "2020-11-01"
+
+
 def test_promoted_team_is_predicted_and_flagged(tmp_path) -> None:
     df = simulate_league(seasons=3)[0]
     newest = df.season == "2022-23"

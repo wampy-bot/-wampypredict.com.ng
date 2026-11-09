@@ -14,6 +14,7 @@ from fpred.models.goals import (
     score_grid,
     training_matches,
 )
+from fpred.markets.goals_markets import goal_markets
 from fpred.sources.football_data_uk import parse_matches_csv
 from tests.samples import NEW
 from tests.synthetic import simulate_league
@@ -71,6 +72,19 @@ def test_unseen_team_gets_the_weak_team_prior() -> None:
     assert known is False
     assert abs(att - (-0.2)) < 1e-12 and abs(dfc - 0.2) < 1e-12   # mean of C, D, E
     assert p.rating("A") == (0.3, -0.3, True)
+
+
+def test_a_team_with_one_bad_match_gets_a_sane_rating() -> None:
+    df = as_training(simulate_league(seasons=2)[0])
+    debut = pd.DataFrame([{"match_date": "2022-06-01", "home_team": "T19",
+                           "away_team": "Promoted FC", "home_goals": 5, "away_goals": 0}])
+    p = fit_goals(pd.concat([df, debut], ignore_index=True), as_of=date(2022, 7, 1))
+    attack, defence, known = p.rating("Promoted FC")
+    assert known is False                          # one match is "little data"
+    assert -1.5 < attack < 0.3 and -0.3 < defence < 1.2
+    home_win = goal_markets(score_grid(p, "Promoted FC", "T10"))["home"]
+    assert 0.05 < home_win < 0.6
+    assert p.rating("T10")[2] is True              # established teams are known
 
 
 def test_first_half_share_of_goals(tmp_path) -> None:

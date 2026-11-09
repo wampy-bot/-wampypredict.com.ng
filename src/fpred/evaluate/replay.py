@@ -36,9 +36,16 @@ def _season_matches(conn: sqlite3.Connection, competition: str, seasons: list[st
     )
 
 
+MIN_TRAINING_MATCHES = 150  # about 15 rounds; fewer and the fit is mostly guesswork
+
+
 def replay(conn: sqlite3.Connection, competition: str, seasons: list[str],
-           xi: float = 0.0019, window_days: int = 1095) -> pd.DataFrame:
-    """One row per stored match in ``seasons``: the result plus every predicted market."""
+           xi: float = 0.0019, window_days: int = 1095,
+           min_training: int = MIN_TRAINING_MATCHES) -> pd.DataFrame:
+    """One row per stored match in ``seasons``: the result plus every predicted market.
+
+    Weeks with fewer than ``min_training`` earlier matches are skipped (and logged).
+    """
     if not seasons:
         return pd.DataFrame(columns=BASE_COLUMNS)
     matches = _season_matches(conn, competition, seasons)
@@ -51,8 +58,9 @@ def replay(conn: sqlite3.Connection, competition: str, seasons: list[str],
     for monday in sorted(set(mondays)):
         week = matches[mondays == monday]
         training = training_matches(conn, competition, monday, window_days)
-        if training.empty:
-            log.warning("no history before %s; %d matches not predicted", monday, len(week))
+        if len(training) < min_training:
+            log.warning("only %d matches before %s (need %d); %d matches not predicted",
+                        len(training), monday, min_training, len(week))
             continue
         params = fit_goals(training, monday, xi)
         share = first_half_share(conn, competition, monday, window_days)

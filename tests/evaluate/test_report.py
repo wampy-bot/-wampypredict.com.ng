@@ -38,6 +38,28 @@ def test_baseline_is_always_guessing_the_average() -> None:
     assert s.loc["1X2", "base_log_loss"] == pytest.approx(np.log(2))
 
 
+def test_broken_probabilities_are_counted_not_hidden() -> None:
+    df = predictions()
+    df.loc[0, "over_2.5"] = np.nan
+    report = build_report(df, odds())
+    s = report.summary.set_index("market")
+    assert s.loc["over_2.5", "invalid"] == 1 and s.loc["over_2.5", "matches"] == 3
+    assert s.loc["1X2", "invalid"] == 0
+    assert all(not b.startswith("-") for b in report.calibration["over_2.5"].bucket)
+
+
+def test_each_market_gets_an_honest_verdict() -> None:
+    s = build_report(predictions(), odds()).summary.set_index("market")
+    assert s.loc["over_2.5", "verdict"] == "beats guessing"      # 0.602 vs 0.693
+    assert s.loc["1X2", "verdict"] == "not reliable yet"         # 0.831 vs 0.693
+
+
+def test_little_data_predictions_are_counted() -> None:
+    df = predictions()
+    df["home_known"], df["away_known"] = [True, False, True, True], [True, True, True, True]
+    assert build_report(df, odds()).little_data == 1
+
+
 def test_write_report(tmp_path) -> None:
     path = tmp_path / "r.md"
     write_report(build_report(predictions(), odds()), path)

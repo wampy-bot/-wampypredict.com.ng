@@ -14,7 +14,14 @@ from fpred.models.goals import GoalsParams, expected_goals
 
 HANDICAP_LINES: tuple[float, ...] = (-2.5, -1.5, -0.5, 0.5, 1.5, 2.5)
 HALF_LINES: tuple[float, ...] = (0.5, 1.5, 2.5, 3.5)
-_HALF_TOTAL_CAP = 40  # goals in one half beyond this have no meaningful probability
+_HALF_TOTAL_CAP = 40  # the last cell means "this many goals or more", so nothing is lost
+
+
+def _pmf_with_tail(rate: float, cap: int = _HALF_TOTAL_CAP) -> np.ndarray:
+    """Poisson chances of 0..cap goals, where the last cell is "cap or more"."""
+    p = poisson.pmf(np.arange(cap + 1), rate)
+    p[-1] = poisson.sf(cap - 1, rate)
+    return p
 
 
 def goal_markets(grid: np.ndarray) -> dict[str, float]:
@@ -55,7 +62,7 @@ def half_markets(params: GoalsParams, home_team: str, away_team: str,
     goals = np.arange(_HALF_TOTAL_CAP + 1)
 
     # half-time result: the first half on its own grid
-    h1 = np.outer(poisson.pmf(goals, lam * first), poisson.pmf(goals, mu * first))
+    h1 = np.outer(_pmf_with_tail(lam * first), _pmf_with_tail(mu * first))
     home_goals, away_goals = goals[:, None], goals[None, :]
     markets = {
         "ht_home": float(h1[home_goals > away_goals].sum() / h1.sum()),
@@ -86,7 +93,7 @@ def half_markets(params: GoalsParams, home_team: str, away_team: str,
             markets[f"{team}_any_half_over_{line}"] = 1 - neither
             markets[f"{team}_no_half_over_{line}"] = neither
 
-    p1, p2 = poisson.pmf(goals, total_1), poisson.pmf(goals, total_2)
+    p1, p2 = _pmf_with_tail(total_1), _pmf_with_tail(total_2)
     both = np.outer(p1, p2)
     markets["h1_more_goals"] = float(both[home_goals > away_goals].sum())
     markets["h2_more_goals"] = float(both[home_goals < away_goals].sum())

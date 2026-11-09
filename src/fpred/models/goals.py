@@ -5,13 +5,18 @@ exp(attack[away] + defence[home]). A higher ``defence`` means a team concedes mo
 (0-0, 1-0, 0-1, 1-1) get the Dixon-Coles correction ``rho``. Recent matches weigh more:
 weight = exp(-xi * days before the cut-off date). Only matches strictly before the cut-off
 date are used (point-in-time rule).
+
+A Gaussian prior holds strengths back towards a sensible centre, so a team with very few
+matches can't get an absurd rating: established teams are pulled towards the league average,
+and teams with fewer than ``MIN_MATCHES`` matches (usually newly promoted) towards the average
+of the three weakest established teams. Such teams are flagged as "little data" (not known).
 """
 
 from __future__ import annotations
 
 import logging
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 import numpy as np
@@ -24,9 +29,17 @@ log = logging.getLogger(__name__)
 
 TRAINING_COLUMNS = ["match_date", "home_team", "away_team", "home_goals", "away_goals"]
 DEFAULT_FIRST_HALF_SHARE = 0.45
-RIDGE = 0.001
+PRIOR_STRENGTH = 1.0   # weakly informative; final value chosen in step 2b on older seasons
+MIN_MATCHES = 10       # fewer matches in the window than this = "little data"
 RHO_BOUNDS = (-0.2, 0.2)
 _TAU_FLOOR = 1e-10
+
+
+def _weakest_three(attack: dict[str, float], defence: dict[str, float],
+                   pool: list[str]) -> tuple[float, float]:
+    weakest = sorted(pool, key=lambda t: attack[t] - defence[t])[:3]
+    return (float(np.mean([attack[t] for t in weakest])),
+            float(np.mean([defence[t] for t in weakest])))
 
 
 @dataclass(frozen=True)
@@ -36,15 +49,20 @@ class GoalsParams:
     home: float
     rho: float
     as_of: date
+    matches: dict[str, int] = field(default_factory=dict)
+    promoted: tuple[float, float] | None = None
 
     def rating(self, team: str) -> tuple[float, float, bool]:
-        """(attack, defence, known). Unknown teams get the average of the 3 weakest fitted teams."""
+        """(attack, defence, known). ``known`` is False for little-data and unseen teams.
+
+        An unseen team gets the promoted-team centre (the 3 weakest established teams).
+        """
         if team in self.attack:
-            return self.attack[team], self.defence[team], True
-        weakest = sorted(self.attack, key=lambda t: self.attack[t] - self.defence[t])[:3]
-        attack = float(np.mean([self.attack[t] for t in weakest]))
-        defence = float(np.mean([self.defence[t] for t in weakest]))
-        return attack, defence, False
+            known = self.matches.get(team, MIN_MATCHES) >= MIN_MATCHES
+            return self.attack[team], self.defence[team], known
+        if self.promoted is not None:
+            return self.promoted[0], self.promoted[1], False
+        return (*_weakest_three(self.attack, self.defence, list(self.attack)), False)
 
 
 def training_matches(conn: sqlite3.Connection, competition: str, as_of: date,
@@ -115,43 +133,77 @@ def fit_goals(matches: pd.DataFrame, as_of: date, xi: float = 0.0019) -> GoalsPa
     days = (pd.Timestamp(as_of) - pd.to_datetime(df["match_date"])).dt.days.to_numpy(dtype=float)
     w = np.exp(-xi * days)
     const = gammaln(x + 1) + gammaln(y + 1)
+    counts = pd.concat([df["home_team"], df["away_team"]]).value_counts()
+    matches_played = {t: int(counts[t]) for t in teams}
+    established = [t for t in teams if matches_played[t] >= MIN_MATCHES]
+    little_data = np.array([matches_played[t] < MIN_MATCHES for t in teams])
 
     def unpack(theta: np.ndarray):
         attack = np.append(theta[: n - 1], -theta[: n - 1].sum())  # mean attack held at 0
         return attack, theta[n - 1 : 2 * n - 1], theta[2 * n - 1], theta[2 * n]
 
-    def objective(theta: np.ndarray) -> tuple[float, np.ndarray]:
-        attack, defence, home, rho = unpack(theta)
-        log_lam = attack[h] + defence[a] + home
-        log_mu = attack[a] + defence[h]
-        lam, mu = np.exp(log_lam), np.exp(log_mu)
-        tau, d_ll, d_lm, d_rho = _tau(x, y, lam, mu, rho)
-        loglik = x * log_lam - lam + y * log_mu - mu - const + np.log(tau)
-        value = -np.sum(w * loglik) + RIDGE * (np.sum(attack**2) + np.sum(defence**2))
-        g_lam = -w * (x - lam + d_ll / tau)          # d value / d log_lam, per match
-        g_mu = -w * (y - mu + d_lm / tau)            # d value / d log_mu, per match
-        g_attack = np.bincount(h, g_lam, n) + np.bincount(a, g_mu, n) + 2 * RIDGE * attack
-        g_defence = np.bincount(a, g_lam, n) + np.bincount(h, g_mu, n) + 2 * RIDGE * defence
-        grad = np.concatenate([
-            g_attack[: n - 1] - g_attack[n - 1],
-            g_defence,
-            [g_lam.sum(), -np.sum(w * d_rho / tau)],
-        ])
-        return float(value), grad
+    def solve(attack_centre: np.ndarray, defence_offset: np.ndarray, start: np.ndarray):
+        """Maximise the weighted likelihood with a Gaussian prior on every team's strengths.
 
-    start = np.zeros(2 * n + 1)
-    bounds = [(None, None)] * (2 * n) + [RHO_BOUNDS]
-    result = minimize(objective, start, jac=True, method="L-BFGS-B", bounds=bounds)
-    if not result.success:
-        log.warning("goals model fit for %s did not fully converge: %s", as_of, result.message)
-    attack, defence, home, rho = unpack(result.x)
-    log.info("fitted goals model as of %s on %d matches (%d teams)", as_of, len(df), n)
+        Prior: attack around ``attack_centre``; defence around the mean defence plus
+        ``defence_offset`` (so the league's scoring level is not pulled down).
+        """
+        def objective(theta: np.ndarray) -> tuple[float, np.ndarray]:
+            attack, defence, home, rho = unpack(theta)
+            log_lam = attack[h] + defence[a] + home
+            log_mu = attack[a] + defence[h]
+            lam, mu = np.exp(log_lam), np.exp(log_mu)
+            tau, d_ll, d_lm, d_rho = _tau(x, y, lam, mu, rho)
+            loglik = x * log_lam - lam + y * log_mu - mu - const + np.log(tau)
+            off_attack = attack - attack_centre
+            off_defence = defence - defence.mean() - defence_offset
+            value = -np.sum(w * loglik) + PRIOR_STRENGTH * (
+                np.sum(off_attack**2) + np.sum(off_defence**2))
+            g_lam = -w * (x - lam + d_ll / tau)          # d value / d log_lam, per match
+            g_mu = -w * (y - mu + d_lm / tau)            # d value / d log_mu, per match
+            g_attack = (np.bincount(h, g_lam, n) + np.bincount(a, g_mu, n)
+                        + 2 * PRIOR_STRENGTH * off_attack)
+            g_defence = (np.bincount(a, g_lam, n) + np.bincount(h, g_mu, n)
+                         + 2 * PRIOR_STRENGTH * (off_defence - off_defence.mean()))
+            grad = np.concatenate([
+                g_attack[: n - 1] - g_attack[n - 1],
+                g_defence,
+                [g_lam.sum(), -np.sum(w * d_rho / tau)],
+            ])
+            return float(value), grad
+
+        bounds = [(None, None)] * (2 * n) + [RHO_BOUNDS]
+        result = minimize(objective, start, jac=True, method="L-BFGS-B", bounds=bounds)
+        if not result.success:
+            log.warning("goals model fit for %s did not fully converge: %s", as_of, result.message)
+        return result.x
+
+    # Pass 1: every team pulled towards the league average.
+    theta = solve(np.zeros(n), np.zeros(n), np.zeros(2 * n + 1))
+    pool = established if len(established) >= 3 else teams
+
+    # Pass 2: little-data teams pulled towards the promoted-team centre instead.
+    if little_data.any():
+        attack, defence, _, _ = unpack(theta)
+        fitted_a = dict(zip(teams, attack))
+        fitted_d = dict(zip(teams, defence))
+        centre_a, centre_d = _weakest_three(fitted_a, fitted_d, pool)
+        theta = solve(np.where(little_data, centre_a, 0.0),
+                      np.where(little_data, centre_d - defence.mean(), 0.0), theta)
+
+    attack, defence, home, rho = unpack(theta)
+    attack_by_team = {t: float(v) for t, v in zip(teams, attack)}
+    defence_by_team = {t: float(v) for t, v in zip(teams, defence)}
+    log.info("fitted goals model as of %s on %d matches (%d teams, %d with little data)",
+             as_of, len(df), n, int(little_data.sum()))
     return GoalsParams(
-        attack={t: float(v) for t, v in zip(teams, attack)},
-        defence={t: float(v) for t, v in zip(teams, defence)},
+        attack=attack_by_team,
+        defence=defence_by_team,
         home=float(home),
         rho=float(rho),
         as_of=as_of,
+        matches=matches_played,
+        promoted=_weakest_three(attack_by_team, defence_by_team, pool),
     )
 
 

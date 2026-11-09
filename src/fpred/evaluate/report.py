@@ -11,9 +11,11 @@ import pandas as pd
 
 from fpred.evaluate.metrics import brier, calibration_table, implied_probabilities, log_loss
 
-SUMMARY_COLUMNS = ["market", "matches", "model_log_loss", "base_log_loss", "model_brier",
-                   "book_matches", "book_log_loss_model", "book_log_loss", "book_brier_model",
-                   "book_brier"]
+SUMMARY_COLUMNS = ["market", "matches", "invalid", "model_log_loss", "base_log_loss", "verdict",
+                   "model_brier", "book_matches", "book_log_loss_model", "book_log_loss",
+                   "book_brier_model", "book_brier"]
+BEATS = "beats guessing"
+NOT_YET = "not reliable yet"
 
 
 def _baseline_log_loss(outcomes: np.ndarray, classes: int) -> float:
@@ -26,6 +28,7 @@ def _baseline_log_loss(outcomes: np.ndarray, classes: int) -> float:
 class ReplayReport:
     summary: pd.DataFrame
     calibration: dict[str, pd.DataFrame]
+    little_data: int = 0  # predictions involving a team with little data
 
 
 def _ht(df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
@@ -65,12 +68,20 @@ def _book_probabilities(odds: pd.DataFrame, market: str, selections: list[str]) 
 
 def _score(name: str, probs: np.ndarray, outcomes: np.ndarray, match_ids: pd.Series,
            book: pd.DataFrame | None) -> dict[str, object]:
-    row: dict[str, object] = {"market": name, "matches": len(outcomes),
-                              "model_log_loss": log_loss(probs, outcomes),
-                              "base_log_loss": _baseline_log_loss(outcomes, probs.shape[1]),
-                              "model_brier": brier(probs, outcomes), "book_matches": 0,
+    valid = np.isfinite(probs).all(axis=1)
+    invalid = int((~valid).sum())
+    probs, outcomes = probs[valid], outcomes[valid]
+    match_ids = pd.Series(match_ids.to_numpy()[valid])
+    row: dict[str, object] = {"market": name, "matches": len(outcomes), "invalid": invalid,
+                              "model_log_loss": np.nan, "base_log_loss": np.nan,
+                              "verdict": "no data", "model_brier": np.nan, "book_matches": 0,
                               "book_log_loss_model": np.nan, "book_log_loss": np.nan,
                               "book_brier_model": np.nan, "book_brier": np.nan}
+    if len(outcomes) == 0:
+        return row
+    model, base = log_loss(probs, outcomes), _baseline_log_loss(outcomes, probs.shape[1])
+    row.update(model_log_loss=model, base_log_loss=base, model_brier=brier(probs, outcomes),
+               verdict=BEATS if model < base else NOT_YET)
     if book is not None and not book.empty:
         has_odds = match_ids.isin(book.index).to_numpy()
         if has_odds.any():
@@ -120,7 +131,12 @@ def build_report(predictions: pd.DataFrame, odds: pd.DataFrame) -> ReplayReport:
                            over_book if market == "over_2.5" else None))
         calibration[market] = calibration_table(p, outcomes)
 
-    return ReplayReport(summary=pd.DataFrame(rows, columns=SUMMARY_COLUMNS), calibration=calibration)
+    little_data = 0
+    if {"home_known", "away_known"} <= set(predictions.columns):
+        known = predictions["home_known"].astype(bool) & predictions["away_known"].astype(bool)
+        little_data = int((~known).sum())
+    return ReplayReport(summary=pd.DataFrame(rows, columns=SUMMARY_COLUMNS),
+                        calibration=calibration, little_data=little_data)
 
 
 def _cell(value: object) -> str:
@@ -143,7 +159,10 @@ def write_report(report: ReplayReport, path: Path) -> None:
         "Lower log loss and Brier score are better. Every prediction used only matches played "
         "before it. `base_log_loss` is what you'd score by always guessing how often each "
         "outcome happened, with no model at all; a market whose model log loss is not below it "
-        "has no real skill yet. The bookmaker columns use average odds (closing odds where available) with "
+        f"has no real skill yet, so its `verdict` says \"{NOT_YET}\". `invalid` counts predictions "
+        "that weren't valid numbers (left out of the scores). "
+        f"{report.little_data} predictions involved a team with little data (fewer than 10 "
+        "matches in the training window). The bookmaker columns use average odds (closing odds where available) with "
         "the bookmaker's margin removed, and are scored on the matches that had odds; "
         "`book_*_model` is the model scored on exactly those matches.",
         "",

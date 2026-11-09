@@ -26,6 +26,15 @@ def test_markets_from_a_known_grid() -> None:
             assert m[key] == pytest.approx(value), key
 
 
+def test_half_markets_stay_valid_at_extreme_strengths() -> None:
+    for s in (2.5, 4.0):
+        p = GoalsParams({"A": s, "B": -s}, {"A": -s, "B": s}, 0.3, 0.0, date(2026, 1, 1))
+        m = half_markets(p, "A", "B", first_half_share=0.45)
+        assert all(np.isfinite(v) for v in m.values())
+        assert m["ht_home"] + m["ht_draw"] + m["ht_away"] == pytest.approx(1)
+        assert m["h1_more_goals"] + m["h2_more_goals"] + m["halves_equal"] == pytest.approx(1)
+
+
 def test_half_markets_split_goals_by_the_first_half_share() -> None:
     p = GoalsParams({"A": 0.0, "B": 0.0}, {"A": 0.0, "B": 0.0}, float(np.log(1.5)), 0.0,
                     date(2026, 1, 1))                       # lam 1.5, mu 1.0 -> 2.5 goals a match
