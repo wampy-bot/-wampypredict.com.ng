@@ -62,14 +62,14 @@ def _tune(conn: sqlite3.Connection, paths: Paths, competition: str, test_seasons
     except ValueError as exc:
         print(f"Can't tune: {exc}. Run: uv run fpred load-history")
         return 1
-    save_settings(result.settings, paths.goals_settings)
+    save_settings(result.settings, paths.goals_settings(competition))
     report_path = paths.reports / f"tuning_{competition}.md"
     write_tuning_report(result, report_path)
     print(f"Chosen prior strength: {result.settings.prior_strength} "
           f"(chosen on {tuning_labels[0]} to {tuning_labels[-1]}; "
           f"judged on {test_labels[0]} to {test_labels[-1]}).")
     print(markdown_table(tuning_table(result)))
-    print(f"Settings: {paths.goals_settings}")
+    print(f"Settings: {paths.goals_settings(competition)}")
     print(f"Full report: {report_path}")
     return 0
 

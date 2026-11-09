@@ -2,8 +2,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fpred.models.calibration import (IDENTITY, Platt, apply_calibrations, fit_calibrations,
-                                      fit_platt)
+from fpred.models.calibration import (COMPLEMENTS, IDENTITY, ORDERING, Platt,
+                                      apply_calibrations, fit_calibrations, fit_platt)
 
 rng = np.random.default_rng(11)
 
@@ -52,3 +52,22 @@ def test_half_markets_are_fitted_only_on_rows_with_half_time_scores() -> None:
     calibration = fit_calibrations(df)["h1_over_1.5"]
     assert calibration.n == n // 2
     assert np.isfinite([calibration.a, calibration.b]).all()   # every outcome was the same
+
+
+def test_calibration_is_kept_only_with_evidence() -> None:
+    p = rng.uniform(0.05, 0.95, 300)
+    c = fit_platt(p, rng.random(300) < p)            # already well calibrated
+    assert (c.a, c.b) == (0.0, 1.0) and c.n == 300 and c.deviance_drop < 5.99
+
+
+def test_no_impossible_combinations_after_calibration() -> None:
+    n = 500
+    cols = sorted({m for pair in ORDERING for m in pair}
+                  | set(COMPLEMENTS) | set(COMPLEMENTS.values()))
+    df = pd.DataFrame({c: rng.uniform(0.01, 0.99, n) for c in cols})
+    shrink = Platt(0.3, 0.6, 1000, 50.0)
+    out = apply_calibrations(df, {m: shrink for m in COMPLEMENTS})
+    for smaller, larger in ORDERING:
+        assert (out[smaller] <= out[larger] + 1e-12).all(), (smaller, larger)
+    for market, complement in COMPLEMENTS.items():
+        assert np.allclose(out[market] + out[complement], 1), market

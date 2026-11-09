@@ -48,10 +48,27 @@ def test_broken_probabilities_are_counted_not_hidden() -> None:
     assert all(not b.startswith("-") for b in report.calibration["over_2.5"].bucket)
 
 
-def test_each_market_gets_an_honest_verdict() -> None:
-    s = build_report(predictions(), odds()).summary.set_index("market")
-    assert s.loc["over_2.5", "verdict"] == "tested: beats guessing"   # 0.602 vs 0.693
-    assert s.loc["1X2", "verdict"] == "not reliable yet"         # 0.831 vs 0.693
+def _binary_frame(p: np.ndarray, hits: np.ndarray) -> pd.DataFrame:
+    n = len(p)
+    return pd.DataFrame({"match_id": range(n), "home_goals": np.where(hits, 3, 0),
+                         "away_goals": [0] * n, "over_2.5": p})
+
+
+def test_a_clear_edge_is_tested() -> None:
+    rng = np.random.default_rng(5)
+    hits = rng.random(400) < 0.5
+    row = build_report(_binary_frame(np.where(hits, 0.8, 0.2), hits),
+                       odds()).summary.set_index("market").loc["over_2.5"]
+    assert row.verdict == "tested: beats guessing"
+    assert row.edge < 0 and row.edge + 2 * row.edge_se < 0
+
+
+def test_a_tiny_noisy_edge_is_not_reliable_yet() -> None:
+    rng = np.random.default_rng(6)
+    hits = rng.random(400) < 0.5
+    p = np.clip(0.5 + 0.02 * (hits - 0.5) + rng.normal(0, 0.1, 400), 0.05, 0.95)
+    row = build_report(_binary_frame(p, hits), odds()).summary.set_index("market").loc["over_2.5"]
+    assert row.verdict == "not reliable yet"
 
 
 def test_little_data_predictions_are_counted() -> None:
@@ -72,8 +89,8 @@ def test_write_tuning_report(tmp_path) -> None:
     from fpred.evaluate.tuning import GoalsSettings, TuningResult
     from fpred.models.calibration import IDENTITY
     report = build_report(predictions(), odds())
-    settings = GoalsSettings(1.0, {"over_2.5": IDENTITY}, {"1X2": "not reliable yet"},
-                             ["2020-21"], ["2023-24"], "2026-11-09T00:00:00Z")
+    settings = GoalsSettings("E0", 1.0, {"over_2.5": IDENTITY}, {"1X2": "not reliable yet"},
+                             ["2020-21"], ["2023-24"], "2026-11-09T00:00:00Z", {})
     result = TuningResult(settings, {0.5: 1.0, 1.0: 0.9}, report, report)
     path = tmp_path / "t.md"
     write_tuning_report(result, path)

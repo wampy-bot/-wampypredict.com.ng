@@ -242,13 +242,15 @@ Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
    onward, so the test stays honest; correct markets the replay shows are miscalibrated; and give
    every market an honest label, "tested: beats guessing" or "not reliable yet", which the Chrome
    page must show next to its numbers.
-   **Built** (branch `phase-2b-tuning`, first run 2026-11-09): prior strength 5 chosen on
-   2020-21..2022-23; judged on 2023-24..2026-27 (1,230 matches), calibrated log loss vs always
-   guessing the average: 1X2 0.986 vs 1.074 (bookmakers 0.964); HT result 1.041 vs 1.083; over 2.5
-   0.679 vs 0.681 (bookmakers 0.671); home to score 0.495 vs 0.529; away to score 0.550 vs 0.564;
-   first-half over 1.5 0.657 vs 0.658; 3 goals in any half 0.633 vs 0.635; home 3+ in a half
-   0.299 vs 0.309; away 3+ in a half 0.221 vs 0.238 -> "tested: beats guessing". Over 1.5 0.481 vs
-   0.477 and BTTS 0.686 vs 0.682 -> "not reliable yet". Several edges are very small (0.001-0.002).
+   **Built** (merged 2026-11-09 after review): prior strength 5 chosen on 2020-21..2022-23;
+   judged once on 2023-24..2026-27 (1,230 matches) with the review's rules: "tested" only if the
+   edge over always guessing the average is more than twice its noise, and a calibration only
+   where the tuning seasons show clear miscalibration (only over 1.5 qualified). Tested: 1X2
+   (edge -0.088 +/- 0.010; bookmakers still better, 0.964 vs 0.986), half-time result, home to
+   score, away to score, home 3+ in a half, away 3+ in a half. Not reliable yet: over 1.5,
+   over 2.5, BTTS, first-half over 1.5, 3 goals in any half; double chance, handicap and the
+   per-half lines are untested and also say "not reliable yet". These test seasons have now been
+   viewed during development; the real confirmation is the one-month test (section 6).
 3. First Chrome page: upcoming Premier League fixtures (football-data.co.uk `fixtures.csv`) with
    the goal-market predictions and their plain "why", served by FastAPI on the home network with a PIN.
 4. Count markets added to the page: corners, total cards, total shots, shots on target, saves,

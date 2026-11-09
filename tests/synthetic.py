@@ -47,6 +47,11 @@ def simulate_league(
                     "home_goals": int(rng.poisson(lam)), "away_goals": int(rng.poisson(mu)),
                 })
     df = pd.DataFrame(rows)
+    # half-time scores: each goal falls in the first half with chance 0.45 (own random stream,
+    # so adding them doesn't change any full-time score)
+    half = np.random.default_rng(seed + 1000)
+    df["ht_home_goals"] = half.binomial(df["home_goals"].to_numpy(), 0.45)
+    df["ht_away_goals"] = half.binomial(df["away_goals"].to_numpy(), 0.45)
     for column in CANONICAL_MATCH_COLUMNS:
         if column not in df:
             df[column] = None

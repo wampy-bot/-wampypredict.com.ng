@@ -31,9 +31,9 @@ class Paths:
     def db(self) -> Path:
         return self.data / "football.db"
 
-    @property
-    def goals_settings(self) -> Path:
-        return self.data / "goals_settings.json"
+    def goals_settings(self, competition: str) -> Path:
+        """Tuned goals-model settings for one competition (written by `fpred tune`)."""
+        return self.data / f"goals_settings_{competition}.json"
 
     @property
     def reports(self) -> Path:

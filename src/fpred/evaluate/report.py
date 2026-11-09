@@ -15,17 +15,34 @@ from fpred.evaluate.outcomes import BINARY_MARKETS, half_time_goals, outcome, us
 if TYPE_CHECKING:  # tuning imports this module, so import its types for checking only
     from fpred.evaluate.tuning import TuningResult
 
-SUMMARY_COLUMNS = ["market", "matches", "invalid", "model_log_loss", "base_log_loss", "verdict",
-                   "model_brier", "book_matches", "book_log_loss_model", "book_log_loss",
-                   "book_brier_model", "book_brier"]
+SUMMARY_COLUMNS = ["market", "matches", "invalid", "model_log_loss", "base_log_loss", "edge",
+                   "edge_se", "verdict", "model_brier", "book_matches", "book_log_loss_model",
+                   "book_log_loss", "book_brier_model", "book_brier"]
 BEATS = "tested: beats guessing"
 NOT_YET = "not reliable yet"
+_CLIP = 1e-12
 
 
-def _baseline_log_loss(outcomes: np.ndarray, classes: int) -> float:
-    """Log loss of always predicting how often each outcome happened (no model at all)."""
-    freq = np.bincount(outcomes, minlength=classes) / len(outcomes)
-    return log_loss(np.tile(freq, (len(outcomes), 1)), outcomes)
+def _per_match_losses(probs: np.ndarray, outcomes: np.ndarray) -> np.ndarray:
+    return -np.log(np.clip(probs[np.arange(len(outcomes)), outcomes], _CLIP, 1.0))
+
+
+def _edge(probs: np.ndarray, outcomes: np.ndarray) -> tuple[float, float, float]:
+    """(baseline log loss, edge, its standard error).
+
+    The baseline always guesses how often each outcome happened. The edge is the average, per
+    match, of the model's loss minus the baseline's loss: negative means the model is better.
+    """
+    freq = np.bincount(outcomes, minlength=probs.shape[1]) / len(outcomes)
+    guess = np.tile(freq, (len(outcomes), 1))
+    diff = _per_match_losses(probs, outcomes) - _per_match_losses(guess, outcomes)
+    se = float(np.std(diff, ddof=1) / np.sqrt(len(diff))) if len(diff) > 1 else np.nan
+    return log_loss(guess, outcomes), float(np.mean(diff)), se
+
+
+def verdict_from_edge(edge: float, edge_se: float) -> str:
+    """"Tested" only if the edge is clearly bigger than its noise: edge + 2 x SE below zero."""
+    return BEATS if np.isfinite(edge_se) and edge + 2 * edge_se < 0 else NOT_YET
 
 
 @dataclass(frozen=True)
@@ -59,14 +76,16 @@ def _score(name: str, probs: np.ndarray, outcomes: np.ndarray, match_ids: pd.Ser
     match_ids = pd.Series(match_ids.to_numpy()[valid])
     row: dict[str, object] = {"market": name, "matches": len(outcomes), "invalid": invalid,
                               "model_log_loss": np.nan, "base_log_loss": np.nan,
+                              "edge": np.nan, "edge_se": np.nan,
                               "verdict": "no data", "model_brier": np.nan, "book_matches": 0,
                               "book_log_loss_model": np.nan, "book_log_loss": np.nan,
                               "book_brier_model": np.nan, "book_brier": np.nan}
     if len(outcomes) == 0:
         return row
-    model, base = log_loss(probs, outcomes), _baseline_log_loss(outcomes, probs.shape[1])
-    row.update(model_log_loss=model, base_log_loss=base, model_brier=brier(probs, outcomes),
-               verdict=BEATS if model < base else NOT_YET)
+    base, edge, edge_se = _edge(probs, outcomes)
+    row.update(model_log_loss=log_loss(probs, outcomes), base_log_loss=base, edge=edge,
+               edge_se=edge_se, model_brier=brier(probs, outcomes),
+               verdict=verdict_from_edge(edge, edge_se))
     if book is not None and not book.empty:
         has_odds = match_ids.isin(book.index).to_numpy()
         if has_odds.any():
@@ -172,6 +191,8 @@ def tuning_table(result: TuningResult) -> pd.DataFrame:
             else np.nan,
             "after": float(after.loc[market, "model_log_loss"]),
             "guess_average": float(after.loc[market, "base_log_loss"]),
+            "edge": float(after.loc[market, "edge"]),
+            "edge_se": float(after.loc[market, "edge_se"]),
             "bookmakers": float(after.loc[market, "book_log_loss"]),
             "verdict": after.loc[market, "verdict"],
         })
@@ -183,7 +204,9 @@ def write_tuning_report(result: TuningResult, path: Path) -> None:
     settings = result.settings
     strengths = pd.DataFrame({"prior_strength": [str(s) for s in result.by_strength],
                               "1X2_log_loss": list(result.by_strength.values())})
-    calibrations = pd.DataFrame([{"market": m, "a": c.a, "b": c.b, "fitted_on": c.n}
+    calibrations = pd.DataFrame([{"market": m, "a": c.a, "b": c.b, "fitted_on": c.n,
+                                  "evidence": c.deviance_drop,
+                                  "applied": "yes" if (c.a, c.b) != (0.0, 1.0) else "no"}
                                  for m, c in settings.calibrations.items()])
     parts = [
         "# Tuning report",
@@ -198,15 +221,21 @@ def write_tuning_report(result: TuningResult, path: Path) -> None:
         "",
         "## Test seasons: before and after calibration",
         "",
-        "Lower log loss is better. A market is \"tested: beats guessing\" only if its calibrated "
-        "log loss is below always guessing the average.",
+        "Lower log loss is better. `edge` is the model's average loss per match minus that of "
+        "always guessing the average (negative = better), and `edge_se` its noise. A market is "
+        "\"tested: beats guessing\" only if edge + 2 x edge_se is below zero, so a small edge "
+        "that could be luck stays \"not reliable yet\". Beating guessing is not beating the "
+        "bookmakers: compare the bookmakers column. These test seasons have been looked at "
+        "during development; the real confirmation is the one-month test on frozen predictions.",
         "",
         markdown_table(tuning_table(result)),
         "",
         "## Calibrations (fitted on the tuning seasons)",
         "",
         "Calibrated chance = sigmoid(a + b x logit(chance)). b below 1 means the raw model was "
-        "over-confident; fitted_on 0 means too few examples, so no correction.",
+        "over-confident. A correction is applied only if its evidence (deviance drop against no "
+        "correction) is above 5.99, the 5% level; otherwise a = 0, b = 1 and nothing changes. "
+        "fitted_on 0 means too few examples.",
         "",
         markdown_table(calibrations),
     ]

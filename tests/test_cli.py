@@ -72,6 +72,6 @@ def test_tune_writes_settings_and_report(tmp_path, capsys) -> None:
     conn.close()
     assert main(["tune", "--test-seasons", "1", "--tuning-seasons", "2"],
                 paths=paths, today=date(2026, 11, 9)) == 0
-    assert paths.goals_settings.is_file()
+    assert paths.goals_settings("E0").is_file()
     assert (tmp_path / "reports" / "tuning_E0.md").is_file()
     assert "prior strength" in capsys.readouterr().out

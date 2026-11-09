@@ -29,7 +29,8 @@ log = logging.getLogger(__name__)
 
 TRAINING_COLUMNS = ["match_date", "home_team", "away_team", "home_goals", "away_goals"]
 DEFAULT_FIRST_HALF_SHARE = 0.45
-PRIOR_STRENGTH = 1.0   # weakly informative; final value chosen in step 2b on older seasons
+MODEL_VERSION = "dixon-coles-prior-v2"  # change whenever the model changes
+PRIOR_STRENGTH = 1.0   # default only; `fpred tune` chooses the value used for predictions
 MIN_MATCHES = 10       # fewer matches in the window than this = "little data"
 RHO_BOUNDS = (-0.2, 0.2)
 _TAU_FLOOR = 1e-10
