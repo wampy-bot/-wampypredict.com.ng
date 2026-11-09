@@ -40,6 +40,15 @@ def test_half_markets_split_goals_by_the_first_half_share() -> None:
         1 - poisson.cdf(2, first) * poisson.cdf(2, second))
     assert m["no_half_over_2.5"] == pytest.approx(poisson.cdf(2, first) * poisson.cdf(2, second))
     assert m["either_half_over_2.5"] + m["no_half_over_2.5"] == pytest.approx(1)
+    # owner's single-team version: one team scores 3 or more in the first or the second half
+    home_1, home_2, away_1, away_2 = 1.5 * 0.45, 1.5 * 0.55, 1.0 * 0.45, 1.0 * 0.55
+    assert m["home_any_half_over_2.5"] == pytest.approx(
+        1 - poisson.cdf(2, home_1) * poisson.cdf(2, home_2))
+    assert m["away_any_half_over_2.5"] == pytest.approx(
+        1 - poisson.cdf(2, away_1) * poisson.cdf(2, away_2))
+    assert m["home_any_half_over_2.5"] + m["home_no_half_over_2.5"] == pytest.approx(1)
+    assert m["home_h2_over_0.5"] == pytest.approx(1 - poisson.pmf(0, home_2))
+    assert m["home_any_half_over_2.5"] > m["away_any_half_over_2.5"]
     assert m["h1_over_1.5"] + m["h1_under_1.5"] == pytest.approx(1)
     assert m["ht_home"] + m["ht_draw"] + m["ht_away"] == pytest.approx(1)
     assert m["h1_more_goals"] + m["h2_more_goals"] + m["halves_equal"] == pytest.approx(1)

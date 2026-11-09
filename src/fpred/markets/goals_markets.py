@@ -76,6 +76,16 @@ def half_markets(params: GoalsParams, home_team: str, away_team: str,
         markets[f"either_half_over_{line}"] = 1 - neither
         markets[f"no_half_over_{line}"] = neither
 
+    # single team: that team's own goals in each half, and "3+ in any half" style Yes/No
+    for team, rate in (("home", lam), ("away", mu)):
+        for line in HALF_LINES:
+            k = int(np.floor(line))
+            markets[f"{team}_h1_over_{line}"] = float(poisson.sf(k, rate * first))
+            markets[f"{team}_h2_over_{line}"] = float(poisson.sf(k, rate * second))
+            neither = float(poisson.cdf(k, rate * first) * poisson.cdf(k, rate * second))
+            markets[f"{team}_any_half_over_{line}"] = 1 - neither
+            markets[f"{team}_no_half_over_{line}"] = neither
+
     p1, p2 = poisson.pmf(goals, total_1), poisson.pmf(goals, total_2)
     both = np.outer(p1, p2)
     markets["h1_more_goals"] = float(both[home_goals > away_goals].sum())
