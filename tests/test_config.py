@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from fpred.config import PROJECT_ROOT, get_paths
+from fpred.config import PROJECT_ROOT, get_paths, load_env
 
 
 def test_project_root_is_the_folder_holding_pyproject() -> None:
@@ -28,3 +28,16 @@ def test_ensure_creates_the_raw_folder(tmp_path: Path) -> None:
 
 def test_default_root_is_the_project_root() -> None:
     assert get_paths().root == PROJECT_ROOT
+
+
+def test_load_env_reads_names_and_values(tmp_path: Path) -> None:
+    env = get_paths(tmp_path).env_file
+    env.write_text('# keys\nFPRED_PIN=4821\n\nFPRED_SECRET = "long secret" \nEMPTY=\nnot a line\n',
+                   encoding="utf-8")
+
+    assert env == tmp_path / ".env"
+    assert load_env(env) == {"FPRED_PIN": "4821", "FPRED_SECRET": "long secret", "EMPTY": ""}
+
+
+def test_load_env_without_a_file_is_empty(tmp_path: Path) -> None:
+    assert load_env(get_paths(tmp_path).env_file) == {}

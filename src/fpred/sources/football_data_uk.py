@@ -9,7 +9,7 @@ import hashlib
 import io
 import logging
 from collections.abc import Callable
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
 
@@ -28,6 +28,11 @@ log = logging.getLogger(__name__)
 SOURCE_NAME = "football_data_uk"
 BASE_URL = "https://www.football-data.co.uk/mmz4281"
 UK_TZ = "Europe/London"
+FIXTURES_URL = "https://www.football-data.co.uk/fixtures.csv"
+FIXTURES_NAME = "fixtures.csv"
+FIXTURES_MAX_AGE = timedelta(hours=6)
+FIXTURE_COLUMNS = ("match_date", "kickoff_utc", "home_team", "away_team")
+_FIXTURE_REQUIRED = ("Div", "Date", "HomeTeam", "AwayTeam")
 
 # canonical column -> football-data.co.uk column
 _COLUMN_MAP: dict[str, str] = {
@@ -193,6 +198,28 @@ def parse_matches_csv(content: bytes, competition: str, season_start: int) -> pd
     return pd.DataFrame({c: out[c].reset_index(drop=True) for c in CANONICAL_MATCH_COLUMNS})
 
 
+def parse_fixtures_csv(content: bytes, competition: str) -> pd.DataFrame:
+    """Upcoming matches for one division from the site's ``fixtures.csv`` (all divisions)."""
+    try:
+        raw = pd.read_csv(io.StringIO(_decode(content)), dtype=str)
+    except (pd.errors.ParserError, pd.errors.EmptyDataError) as exc:
+        raise SourceError(f"not a football-data.co.uk fixtures file: {exc}") from exc
+    missing = [c for c in _FIXTURE_REQUIRED if c not in raw.columns]
+    if missing:
+        raise SourceError(f"not a football-data.co.uk fixtures file (missing columns: {missing})")
+    raw = raw[(raw["Div"].str.strip() == competition) & raw["HomeTeam"].notna()
+              & raw["AwayTeam"].notna()].reset_index(drop=True)
+    if raw.empty:
+        return pd.DataFrame(columns=list(FIXTURE_COLUMNS))
+    dates = _parse_dates(raw["Date"])
+    return pd.DataFrame({
+        "match_date": dates.dt.strftime("%Y-%m-%d").astype(object),
+        "kickoff_utc": _kickoffs_utc(dates, raw["Time"] if "Time" in raw else None),
+        "home_team": raw["HomeTeam"].str.strip().astype(object),
+        "away_team": raw["AwayTeam"].str.strip().astype(object),
+    })[list(FIXTURE_COLUMNS)]
+
+
 def _utc_today() -> date:
     return datetime.now(timezone.utc).date()
 
@@ -262,6 +289,41 @@ class FootballDataUK:
         self._raw.save(SOURCE_NAME, name, content, url, self._now())
         log.info("downloaded %s (%d bytes)", url, len(content))
         return matches
+
+    def _stored_fixtures(self, competition: str) -> pd.DataFrame | None:
+        if not self._raw.has(SOURCE_NAME, FIXTURES_NAME):
+            return None
+        try:
+            return parse_fixtures_csv(self._raw.read(SOURCE_NAME, FIXTURES_NAME), competition)
+        except SourceError as exc:
+            log.warning("stored %s is unreadable (%s)", FIXTURES_NAME, exc)
+            return None
+
+    def fetch_fixtures(self, competition: str) -> pd.DataFrame:
+        """Upcoming matches. The stored file is reused for 6 hours, then downloaded again.
+
+        If the download fails and an older copy is stored, that copy is used (with a warning).
+        """
+        record = self._raw.meta(SOURCE_NAME, FIXTURES_NAME)
+        if record is not None:
+            saved = datetime.strptime(record.downloaded_at_utc, "%Y-%m-%dT%H:%M:%SZ").replace(
+                tzinfo=timezone.utc)
+            if self._now() - saved < FIXTURES_MAX_AGE:
+                stored = self._stored_fixtures(competition)
+                if stored is not None:
+                    return stored
+        try:
+            content = self._fetch(FIXTURES_URL)
+            fixtures = parse_fixtures_csv(content, competition)  # store only readable files
+        except SourceError as exc:
+            stored = self._stored_fixtures(competition)
+            if stored is None:
+                raise
+            log.warning("could not refresh fixtures (%s); using the stored copy", exc)
+            return stored
+        self._raw.save(SOURCE_NAME, FIXTURES_NAME, content, FIXTURES_URL, self._now())
+        log.info("downloaded %s (%d bytes)", FIXTURES_URL, len(content))
+        return fixtures
 
     def fetch_odds(self, competition: str, season_start: int) -> pd.DataFrame:
         """Odds from the season file stored by ``fetch_matches`` (nothing is downloaded)."""

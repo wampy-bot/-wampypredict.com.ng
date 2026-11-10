@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}{{ p.home }} v {{ p.away }}{% endblock %}
+{% block body %}
+<a class="back" href="/">‹ Fixtures</a>
+<h1>{{ p.home }} v {{ p.away }}</h1>
+<p class="sub">{{ day }}{% if time %}, {{ time }}{% endif %}</p>
+{% if p.little_data %}
+<p class="note">Little data for {{ p.little_data|join(" and ") }} (fewer than 10 matches stored,
+  usually a newly promoted team). These chances are rougher than usual.</p>
+{% endif %}
+{% if not p.tuned %}
+<p class="note">The model has not been tuned yet (run <code>uv run fpred tune</code>), so no
+  market here has been tested.</p>
+{% endif %}
+{% for card in p.cards %}
+<section class="card">
+  <h3>{{ card.title }}</h3>
+  {% if card.title == "Match result" and card.lines|length >= 3 %}
+  <div class="bar" aria-hidden="true">
+    <span class="h" style="flex: {{ (card.lines[0].chance * 1000)|round|int }}"></span>
+    <span class="d" style="flex: {{ (card.lines[1].chance * 1000)|round|int }}"></span>
+    <span class="a" style="flex: {{ (card.lines[2].chance * 1000)|round|int }}"></span>
+  </div>
+  {% endif %}
+  {% for line in card.lines %}
+  <div class="line">
+    <span class="what">{{ line.label }}</span>
+    <span class="chance">{{ line.chance|percent }}</span>
+    <span class="badge{% if line.verdict == BEATS %} ok{% endif %}">{{ line.verdict }}</span>
+    <span class="odds">fair odds {{ line.chance|fair_odds }}</span>
+  </div>
+  {% endfor %}
+  <ul class="why">
+    {% for reason in card.why %}<li>{{ reason }}</li>{% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% endblock %}

@@ -1,4 +1,4 @@
-"""Command line: ``fpred load-history``, ``status``, ``replay`` and ``tune``.
+"""Command line: ``fpred load-history``, ``status``, ``replay``, ``tune`` and ``serve``.
 
 This is the only module that prints; everything else logs.
 """
@@ -6,10 +6,14 @@ This is the only module that prints; everything else logs.
 from __future__ import annotations
 
 import argparse
+import os
+import secrets
+import socket
 import sqlite3
+from collections.abc import Callable
 from datetime import date, datetime, timezone
 
-from fpred.config import Paths, get_paths
+from fpred.config import Paths, get_paths, load_env
 from fpred.db.connection import connect, init_db
 from fpred.db.matches import season_counts
 from fpred.db.odds import benchmark_odds
@@ -25,6 +29,7 @@ from fpred.evaluate.report import (
 from fpred.evaluate.tuning import save_settings, tune
 from fpred.logging_setup import setup_logging
 from fpred.pipeline import last_n_seasons, load_history
+from fpred.predict import Predictor
 from fpred.sources.football_data_uk import FootballDataUK, season_label
 from fpred.sources.http import Fetcher, http_get
 from fpred.sources.raw_store import RawStore
@@ -50,7 +55,68 @@ def _parser() -> argparse.ArgumentParser:
                         help="recent seasons used only to judge the result")
     tuning.add_argument("--tuning-seasons", type=int, default=3,
                         help="older seasons, just before the test seasons, used to choose settings")
+    web = commands.add_parser("serve", help="show the predictions as pages for the phone")
+    web.add_argument("--port", type=int, default=8000)
     return parser
+
+
+Server = Callable[[object, str, int], None]
+
+
+def _run_uvicorn(app: object, host: str, port: int) -> None:
+    import uvicorn
+    uvicorn.run(app, host=host, port=port, log_level="warning")
+
+
+def _lan_address() -> str | None:
+    """This PC's address on the home network (nothing is sent), or None if there is no network."""
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.connect(("192.0.2.1", 9))  # a documentation-only address; UDP connect sends nothing
+        return probe.getsockname()[0]
+    except OSError:
+        return None
+    finally:
+        probe.close()
+
+
+def _port_in_use(port: int) -> bool:
+    """True if a program on this PC already answers on ``port``."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(1.0)
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _serve(paths: Paths, fetcher: Fetcher, server: Server, port: int) -> int:
+    from fpred.web.app import create_app  # imported here so the other commands start fast
+
+    if _port_in_use(port):
+        print(f"Port {port} is already used by another program on this PC. "
+              f"Try: uv run fpred serve --port {port + 1}")
+        return 1
+
+    env = {**load_env(paths.env_file), **os.environ}
+    pin = env.get("FPRED_PIN", "").strip()
+    secret = env.get("FPRED_SECRET", "").strip()
+    if not pin:
+        pin = f"{secrets.randbelow(10**6):06d}"
+        print(f"No FPRED_PIN in the env file, so here is a PIN for this run: {pin}")
+    if not secret:
+        secret = secrets.token_hex(32)
+        print("No FPRED_SECRET in the env file: phones need the PIN again after each restart.")
+    source = FootballDataUK(RawStore(paths.raw), fetcher=fetcher)
+    app = create_app(predictor=Predictor(paths.db, paths.goals_settings("E0"), "E0"),
+                     fixtures=lambda: source.fetch_fixtures("E0"), pin=pin, secret=secret)
+    address = _lan_address()
+    print(f"On this PC:    http://localhost:{port}")
+    if address and not address.startswith("127."):
+        print(f"On your phone: http://{address}:{port}  (same Wi-Fi as this PC)")
+    else:
+        print(f"On your phone: this PC is not on a network; join the Wi-Fi and start again "
+              f"(port :{port})")
+    print("Leave this window open. Press Ctrl+C to stop.")
+    server(app, "0.0.0.0", port)
+    return 0
 
 
 def _tune(conn: sqlite3.Connection, paths: Paths, competition: str, test_seasons: int,
@@ -129,7 +195,8 @@ def _status(conn: sqlite3.Connection) -> int:
 
 
 def main(argv: list[str] | None = None, *, paths: Paths | None = None,
-         fetcher: Fetcher | None = None, today: date | None = None) -> int:
+         fetcher: Fetcher | None = None, today: date | None = None,
+         server: Server | None = None) -> int:
     args = _parser().parse_args(argv)
     setup_logging()
     paths = paths or get_paths()
@@ -138,6 +205,9 @@ def main(argv: list[str] | None = None, *, paths: Paths | None = None,
     try:
         init_db(conn)
         day = today or datetime.now(timezone.utc).date()
+        if args.command == "serve":
+            conn.close()  # the pages open their own connections
+            return _serve(paths, fetcher or http_get, server or _run_uvicorn, args.port)
         if args.command == "load-history":
             return _load_history(conn, paths, args.competition, args.seasons,
                                  fetcher or http_get, day)

@@ -5,10 +5,13 @@ description = "Multi-market football match predictions: 1X2, double chance, goal
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "fastapi>=0.162.4",
+    "jinja2>=3.1.6",
     "numpy>=2.5.4",
     "pandas>=3.1.1",
     "scipy>=1.18.1",
     "tzdata>=2026.6",
+    "uvicorn>=0.54.0",
 ]
 
 [project.scripts]
@@ -20,6 +23,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "httpx>=0.28.1",
     "pytest>=9.2.0",
 ]
 
@@ -27,3 +31,5 @@ dev = [
 testpaths = ["tests"]
 markers = ["network: hits the real internet"]
 addopts = "-m 'not network'"
+# starlette's TestClient now prefers the newer "httpx2" package; httpx still works.
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient` is deprecated"]

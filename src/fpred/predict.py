@@ -1,0 +1,208 @@
+"""Predictions for upcoming matches: market chances, honest labels and plain reasons.
+
+The goals model is fitted once per day on matches strictly before that day (point-in-time rule)
+with the tuned settings; without usable settings the defaults are used and every market is
+labelled "not reliable yet". Reasons are templates filled with numbers from those same matches.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+
+from fpred.db.connection import connect
+from fpred.evaluate.replay import MIN_TRAINING_MATCHES
+from fpred.evaluate.tuning import WINDOW_DAYS, XI, GoalsSettings, load_settings, verdict_for
+from fpred.markets.goals_markets import goal_markets, half_markets
+from fpred.models.calibration import apply_calibrations
+from fpred.models.goals import (
+    PRIOR_STRENGTH,
+    GoalsParams,
+    expected_goals,
+    first_half_share,
+    fit_goals,
+    score_grid,
+    training_matches,
+)
+
+log = logging.getLogger(__name__)
+
+FORM_GAMES = 5
+VENUE_GAMES = 10
+
+
+@dataclass(frozen=True)
+class Line:
+    key: str
+    label: str
+    chance: float
+    verdict: str
+
+
+@dataclass(frozen=True)
+class Card:
+    title: str
+    lines: tuple[Line, ...]
+    why: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class MatchPrediction:
+    home: str
+    away: str
+    cards: tuple[Card, ...]
+    little_data: tuple[str, ...]  # teams with fewer than 10 matches behind their rating
+    lam: float                    # expected goals, home
+    mu: float                     # expected goals, away
+    tuned: bool                   # False = no usable tuned settings, defaults were used
+
+
+@dataclass(frozen=True)
+class VenueStats:
+    games: int
+    scored: float
+    conceded: float
+    scored_in: int
+
+
+@dataclass(frozen=True)
+class _DayModel:
+    params: GoalsParams
+    share: float
+    settings: GoalsSettings | None
+    training: pd.DataFrame
+
+
+def last_results(matches: pd.DataFrame, team: str, n: int = FORM_GAMES) -> list[str]:
+    """The team's last ``n`` results as W/D/L, newest first. ``matches`` is sorted by date."""
+    played = matches[(matches["home_team"] == team) | (matches["away_team"] == team)].tail(n)
+    results = []
+    for row in played.itertuples():
+        own, other = ((row.home_goals, row.away_goals) if row.home_team == team
+                      else (row.away_goals, row.home_goals))
+        results.append("W" if own > other else "D" if own == other else "L")
+    return results[::-1]
+
+
+def venue_stats(matches: pd.DataFrame, team: str, *, home: bool, n: int = VENUE_GAMES) -> VenueStats:
+    """Goals per game over the team's last ``n`` home (or away) matches."""
+    side, own, other = (("home_team", "home_goals", "away_goals") if home
+                        else ("away_team", "away_goals", "home_goals"))
+    played = matches[matches[side] == team].tail(n)
+    if played.empty:
+        return VenueStats(0, 0.0, 0.0, 0)
+    return VenueStats(len(played), float(played[own].mean()), float(played[other].mean()),
+                      int((played[own] > 0).sum()))
+
+
+def _form_reason(training: pd.DataFrame, team: str) -> str:
+    results = last_results(training, team)
+    if not results:
+        return f"No past matches stored for {team}."
+    return f"{team} last {len(results)}: {' '.join(results)} (newest first)."
+
+
+def _goals_reason(team: str, stats: VenueStats, where: str) -> str:
+    if not stats.games:
+        return f"No past {where} matches stored for {team}."
+    return (f"{team} {where}, last {stats.games}: scored {stats.scored:.1f} and conceded "
+            f"{stats.conceded:.1f} a game.")
+
+
+def _scoring_reason(team: str, stats: VenueStats, where: str) -> str:
+    if not stats.games:
+        return f"No past {where} matches stored for {team}."
+    return f"{team} scored in {stats.scored_in} of their last {stats.games} {where} games."
+
+
+class Predictor:
+    """Market chances for one match, from a goals model fitted once per day."""
+
+    def __init__(self, db_path: Path, settings_path: Path, competition: str = "E0") -> None:
+        self._db_path = db_path
+        self._settings_path = settings_path
+        self._competition = competition
+        self._lock = threading.Lock()
+        self._day: date | None = None
+        self._model: _DayModel | None = None
+
+    def _fit(self, today: date) -> _DayModel:
+        settings = load_settings(self._settings_path, self._competition)
+        conn = connect(self._db_path)
+        try:
+            training = training_matches(conn, self._competition, today, WINDOW_DAYS)
+            if len(training) < MIN_TRAINING_MATCHES:
+                raise ValueError(
+                    f"only {len(training)} {self._competition} matches before {today} "
+                    f"(need {MIN_TRAINING_MATCHES}). Run: uv run fpred load-history")
+            share = first_half_share(conn, self._competition, today, WINDOW_DAYS)
+        finally:
+            conn.close()
+        strength = settings.prior_strength if settings is not None else PRIOR_STRENGTH
+        return _DayModel(fit_goals(training, today, XI, strength), share, settings, training)
+
+    def _model_for(self, today: date) -> _DayModel:
+        with self._lock:
+            if self._model is None or self._day != today:
+                self._model = self._fit(today)
+                self._day = today
+            return self._model
+
+    def predict(self, home: str, away: str, today: date) -> MatchPrediction:
+        """Every card for ``home`` v ``away``, using only matches before ``today``."""
+        model = self._model_for(today)
+        params, settings, training = model.params, model.settings, model.training
+        chances = {**goal_markets(score_grid(params, home, away)),
+                   **half_markets(params, home, away, model.share)}
+        if settings is not None:
+            chances = apply_calibrations(pd.DataFrame([chances]), settings.calibrations).iloc[0].to_dict()
+        lam, mu = expected_goals(params, home, away)
+
+        def lines(*pairs: tuple[str, str]) -> tuple[Line, ...]:
+            return tuple(Line(key, label, float(chances[key]), verdict_for(settings, key))
+                         for key, label in pairs)
+
+        home_stats = venue_stats(training, home, home=True)
+        away_stats = venue_stats(training, away, home=False)
+        expected = f"The model expects about {lam:.1f} goals for {home} and {mu:.1f} for {away}."
+        cards = (
+            Card("Match result", lines(
+                ("home", f"{home} win"), ("draw", "Draw"), ("away", f"{away} win"),
+                ("1X", f"{home} or draw"), ("12", f"{home} or {away}"), ("X2", f"Draw or {away}"),
+            ), (_form_reason(training, home), _form_reason(training, away), expected)),
+            Card("Goals", lines(
+                ("over_1.5", "Over 1.5 goals"), ("under_1.5", "Under 1.5 goals"),
+                ("over_2.5", "Over 2.5 goals"), ("under_2.5", "Under 2.5 goals"),
+                ("btts_yes", "Both teams score: yes"), ("btts_no", "Both teams score: no"),
+            ), (_goals_reason(home, home_stats, "at home"),
+                _goals_reason(away, away_stats, "away"),
+                f"Together the model expects about {lam + mu:.1f} goals.")),
+            Card("Halves", lines(
+                ("ht_home", f"Half-time: {home} ahead"), ("ht_draw", "Half-time: level"),
+                ("ht_away", f"Half-time: {away} ahead"),
+                ("h1_over_1.5", "First half: over 1.5 goals"),
+                ("either_half_over_2.5", "3 or more goals in either half: yes"),
+                ("no_half_over_2.5", "3 or more goals in either half: no"),
+            ), (f"{model.share:.0%} of league goals in the last 3 years came before half-time.",
+                f"So about {(lam + mu) * model.share:.1f} goals are expected before the break and "
+                f"{(lam + mu) * (1 - model.share):.1f} after it.",
+                "Approximate: each half is treated on its own.")),
+            Card("Each team to score", lines(
+                ("home_over_0.5", f"{home} to score"), ("away_over_0.5", f"{away} to score"),
+            ), (_scoring_reason(home, home_stats, "home"),
+                _scoring_reason(away, away_stats, "away"))),
+            Card("Handicap", lines(
+                ("home_ah_-1.5", f"{home} -1.5 (win by 2 or more)"),
+                ("home_ah_+1.5", f"{home} +1.5 (not lose by 2 or more)"),
+                ("away_ah_-1.5", f"{away} -1.5 (win by 2 or more)"),
+                ("away_ah_+1.5", f"{away} +1.5 (not lose by 2 or more)"),
+            ), (f"Expected goals: {home} {lam:.1f}, {away} {mu:.1f} "
+                f"(a gap of {abs(lam - mu):.1f} to {home if lam >= mu else away}).",)),
+        )
+        little = tuple(team for team in (home, away) if not params.rating(team)[2])
+        return MatchPrediction(home, away, cards, little, lam, mu, settings is not None)

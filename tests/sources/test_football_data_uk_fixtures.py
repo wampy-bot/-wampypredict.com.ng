@@ -1,0 +1,107 @@
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+
+from fpred.sources.base import SourceError
+from fpred.sources.football_data_uk import FIXTURES_URL, FootballDataUK, parse_fixtures_csv
+from fpred.sources.raw_store import RawStore
+
+FIXTURES = (
+    "﻿Div,Date,Time,HomeTeam,AwayTeam,Referee,B365H,B365D,B365A\n"
+    "E0,14/11/2026,12:30,Arsenal,Chelsea,M Oliver,1.9,3.6,4.2\n"
+    "E0,15/11/2026,16:30,Man United,Nott'm Forest,,2.1,3.4,3.5\n"
+    "D1,14/11/2026,14:30,Bayern Munich,Dortmund,,1.5,4.5,6.0\n"
+    ",,,,,,,,\n"
+)
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = datetime(2026, 11, 10, 9, 0, tzinfo=timezone.utc)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+class FakeFetcher:
+    def __init__(self, payload: bytes) -> None:
+        self.payload, self.calls, self.fail = payload, [], False
+
+    def __call__(self, url: str) -> bytes:
+        self.calls.append(url)
+        if self.fail:
+            raise SourceError(f"could not download {url}")
+        return self.payload
+
+
+def make(tmp_path, payload: bytes = FIXTURES.encode()):
+    fetch, clock = FakeFetcher(payload), Clock()
+    src = FootballDataUK(RawStore(tmp_path), fetcher=fetch,
+                         today=lambda: date(2026, 11, 10), now=clock)
+    return src, fetch, clock
+
+
+def test_parse_keeps_only_the_asked_division() -> None:
+    df = parse_fixtures_csv(FIXTURES.encode(), "E0")
+    assert list(df.columns) == ["match_date", "kickoff_utc", "home_team", "away_team"]
+    assert df.to_dict("records") == [
+        {"match_date": "2026-11-14", "kickoff_utc": "2026-11-14T12:30:00Z",
+         "home_team": "Arsenal", "away_team": "Chelsea"},
+        {"match_date": "2026-11-15", "kickoff_utc": "2026-11-15T16:30:00Z",
+         "home_team": "Man United", "away_team": "Nott'm Forest"},
+    ]
+
+
+def test_parse_with_no_matches_for_the_division_gives_an_empty_table() -> None:
+    df = parse_fixtures_csv(FIXTURES.encode(), "SP1")
+    assert df.empty and list(df.columns) == ["match_date", "kickoff_utc", "home_team", "away_team"]
+
+
+def test_parse_rejects_something_that_is_not_a_fixtures_file() -> None:
+    with pytest.raises(SourceError):
+        parse_fixtures_csv(b"<html>error page</html>", "E0")
+
+
+def test_fetch_stores_the_raw_file(tmp_path) -> None:
+    src, fetch, _ = make(tmp_path)
+    assert len(src.fetch_fixtures("E0")) == 2
+    assert fetch.calls == [FIXTURES_URL]
+    assert RawStore(tmp_path).read("football_data_uk", "fixtures.csv") == FIXTURES.encode()
+
+
+def test_fetch_reuses_a_copy_younger_than_six_hours(tmp_path) -> None:
+    src, fetch, clock = make(tmp_path)
+    src.fetch_fixtures("E0")
+    clock.now += timedelta(hours=5, minutes=59)
+    assert len(src.fetch_fixtures("E0")) == 2
+    assert len(fetch.calls) == 1
+
+
+def test_fetch_downloads_again_after_six_hours(tmp_path) -> None:
+    src, fetch, clock = make(tmp_path)
+    src.fetch_fixtures("E0")
+    clock.now += timedelta(hours=6, minutes=1)
+    src.fetch_fixtures("E0")
+    assert len(fetch.calls) == 2
+
+
+def test_failed_refresh_falls_back_to_the_stored_copy(tmp_path) -> None:
+    src, fetch, clock = make(tmp_path)
+    src.fetch_fixtures("E0")
+    clock.now += timedelta(hours=7)
+    fetch.fail = True
+    assert len(src.fetch_fixtures("E0")) == 2
+
+
+def test_failed_download_with_nothing_stored_raises(tmp_path) -> None:
+    src, fetch, _ = make(tmp_path)
+    fetch.fail = True
+    with pytest.raises(SourceError):
+        src.fetch_fixtures("E0")
+
+
+def test_unreadable_download_is_not_stored(tmp_path) -> None:
+    src, _, _ = make(tmp_path, b"<html>error page</html>")
+    with pytest.raises(SourceError):
+        src.fetch_fixtures("E0")
+    assert not RawStore(tmp_path).has("football_data_uk", "fixtures.csv")

@@ -1,6 +1,9 @@
+import re
+import socket
 from datetime import date, datetime, timezone
 
 import pytest
+from fastapi.testclient import TestClient
 
 from fpred.cli import main
 from fpred.config import get_paths
@@ -75,3 +78,66 @@ def test_tune_writes_settings_and_report(tmp_path, capsys) -> None:
     assert paths.goals_settings("E0").is_file()
     assert (tmp_path / "reports" / "tuning_E0.md").is_file()
     assert "prior strength" in capsys.readouterr().out
+
+
+FIXTURES_CSV = ("Div,Date,Time,HomeTeam,AwayTeam\n"
+                "E0,10/11/2026,20:00,Arsenal,Chelsea\n")
+
+
+class FakeServer:
+    def __call__(self, app, host: str, port: int) -> None:
+        self.app, self.host, self.port = app, host, port
+
+
+def serve(tmp_path, monkeypatch, env_text: str | None):
+    monkeypatch.delenv("FPRED_PIN", raising=False)
+    monkeypatch.delenv("FPRED_SECRET", raising=False)
+    paths = get_paths(tmp_path)
+    if env_text is not None:
+        paths.env_file.write_text(env_text, encoding="utf-8")
+    server = FakeServer()
+    code = main(["serve", "--port", str(FREE_PORT)], paths=paths,
+                fetcher=lambda url: FIXTURES_CSV.encode(), today=date(2026, 11, 10), server=server)
+    assert code == 0
+    return server, TestClient(server.app, follow_redirects=False)
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+FREE_PORT = _free_port()
+
+
+def test_serve_refuses_a_port_another_program_is_using(tmp_path, capsys) -> None:
+    server = FakeServer()
+    with socket.socket() as busy:
+        busy.bind(("127.0.0.1", 0))
+        busy.listen()
+        port = busy.getsockname()[1]
+        code = main(["serve", "--port", str(port)], paths=get_paths(tmp_path),
+                    fetcher=lambda url: FIXTURES_CSV.encode(), server=server)
+    assert code == 1 and not hasattr(server, "app")
+    out = capsys.readouterr().out
+    assert f"Port {port} is already used" in out and f"--port {port + 1}" in out
+
+
+def test_serve_listens_on_the_home_network_and_prints_the_phone_address(tmp_path, capsys,
+                                                                        monkeypatch) -> None:
+    server, client = serve(tmp_path, monkeypatch, "FPRED_PIN=4821\nFPRED_SECRET=s3cret\n")
+    assert (server.host, server.port) == ("0.0.0.0", FREE_PORT)
+    out = capsys.readouterr().out
+    assert "On your phone" in out and f":{FREE_PORT}" in out
+    assert "4821" not in out and "s3cret" not in out  # what is in the env file is never printed
+    assert client.post("/login", data={"pin": "0000"}).status_code == 401
+    assert client.post("/login", data={"pin": "4821"}).status_code == 303
+    assert "Arsenal v Chelsea" in client.get("/").text
+
+
+def test_serve_without_a_pin_makes_one_for_this_run(tmp_path, capsys, monkeypatch) -> None:
+    _, client = serve(tmp_path, monkeypatch, None)
+    pin = re.search(r"PIN for this run: (\d{6})", capsys.readouterr().out).group(1)
+    assert client.post("/login", data={"pin": ""}).status_code == 401
+    assert client.post("/login", data={"pin": pin}).status_code == 303

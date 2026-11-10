@@ -39,10 +39,31 @@ class Paths:
     def reports(self) -> Path:
         return self.root / "reports"
 
+    @property
+    def env_file(self) -> Path:
+        """Keys and the page PIN (gitignored)."""
+        return self.root / ".env"
+
     def ensure(self) -> None:
         """Create the data and report folders if they are missing."""
         self.raw.mkdir(parents=True, exist_ok=True)
         self.reports.mkdir(parents=True, exist_ok=True)
+
+
+def load_env(path: Path) -> dict[str, str]:
+    """``NAME=value`` lines from an env file; comments and other lines are skipped."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    values = {}
+    for line in text.splitlines():
+        name, equals, value = line.partition("=")
+        name = name.strip()
+        if not equals or not name or name.startswith("#") or " " in name:
+            continue
+        values[name] = value.strip().strip("\"'")
+    return values
 
 
 def get_paths(root: Path | None = None) -> Paths:
