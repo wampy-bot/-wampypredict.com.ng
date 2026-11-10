@@ -225,6 +225,47 @@ that covers model error (builder sets it from replay results).
 Windows Task Scheduler runs one command each day: refresh sources, update the database, predict the
 next 7 days, settle finished matches. If the PC was off, the next run catches up.
 
+### 10.5 Slip filters, match extras and favourites (owner, 2026-11-10; built at step 7b)
+
+Rule for all of this **(owner)**: the layout, wording and look are the app's own. Nothing is copied
+from another app's design or text.
+
+**Slip builder additions** (on top of the slip in 10.1 and the maths in 10.2):
+
+- **Confidence level:** the owner picks a minimum chance per selection from the step-4 ladder (60%,
+  75%, 80%). A selection below it is removed. The level filters single selections; the slip still
+  shows the real chance that the whole slip wins, which is lower. **(design call)**
+- **Odds range:** a minimum and maximum price per selection. It uses the bookmaker odds the owner
+  typed for that line; where none were typed it uses the fair odds (1 / chance) and says so.
+  **(design call)**
+- **Home/away filter:** all, home-side selections only, or away-side only. Selections with no side
+  (draw, over/under, both teams to score) stay in under "all" and are removed under the other two.
+  **(design call)**
+- **Pinned bankers:** the owner can pin a selection so no filter removes it. "Banker" only means
+  "kept by the owner": a pinned line still shows its chance and its label, is never called safe,
+  and counts in the slip's chance like any other. A pinned line that fails a filter shows which one.
+- **Removed games:** a list under the slip of every selection the filters took out, each with its
+  plain reason: "below your 75% level (68%)", "odds 1.25 outside 1.40 to 3.00", "away side, and
+  you chose home only", "the match has kicked off". One tap puts it back (as a pin).
+- Markets labelled "not reliable yet" and teams with little data are not removed by default, but
+  the slip shows how many of its selections carry each warning. **(design call)**
+- Filter settings are remembered on the PC, so the phone and the PC show the same slip.
+
+**Head-to-head (match page):** the last meetings of the two teams from the stored results, at
+most 6, newest first: date, venue, score, plus a count such as "Arsenal 3 wins, 2 draws, Chelsea 1".
+Point-in-time: only meetings before today. Fewer than 3 meetings says "few past meetings". Shown as
+facts, not as a prediction: the goals model already uses these matches, and head-to-head on its own
+is too few games to prove anything, which the card says in one line. **(design call)**
+
+**Top 3 exact scores (match page):** the three most likely scores from the same score grid as the
+goal markets, each with its chance and fair odds. Even the likeliest score is usually around 10 to
+15%, and the card says so. The market is labelled "not reliable yet" until replay tests it with the
+same rule as every other market (`verdict_from_edge`). **(design call)**
+
+**Favourite teams:** the owner stars teams (on the fixtures page or a match page). Their matches
+are shown first within each date, with a "Favourites" group at the top of the fixtures page. Saved
+on the PC, in the database. Stars change the order only, never a number. **(design call)**
+
 ## 11. Build order (design call)
 
 Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
@@ -253,11 +294,18 @@ Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
    viewed during development; the real confirmation is the one-month test (section 6).
 3. First Chrome page: upcoming Premier League fixtures (football-data.co.uk `fixtures.csv`) with
    the goal-market predictions and their plain "why", served by FastAPI on the home network with a PIN.
+   **Built** 2026-11-10 (not yet committed or seen in a browser): server-rendered pages instead of
+   React to keep the step small; `uv run fpred serve`.
 4. Count markets added to the page: corners, total cards, total shots, shots on target, saves,
    fouls, red cards, woodwork, with the 60/75/80% confidence ladder.
 5. Slip builder, daily job and frozen predictions.
 6. Report card, Forebet entry, "disagree" flags. This must be ready before the one-month test starts.
 7. The other 21 tier-1 divisions.
+7b. Slip filters, match extras and favourites (section 10.5) **(owner, 2026-11-10)**: slip builder
+   with confidence level, odds-range and home/away filters, pinned bankers and a "removed games"
+   list with reasons; head-to-head and top 3 exact scores on the match page; favourite teams shown
+   first. Built after step 7 so the filters and favourites work across every division. Needs the
+   slip from step 5 and the confidence ladder from step 4.
 8. Champions League and Europa League.
 9. Tier-2 countries.
 10. Later idea **(owner, 2026-11-08)**: a "Jarvis"-style assistant inside the app that answers
