@@ -1,0 +1,36 @@
+# Football Predictor (fpred)
+
+Personal app that turns free football data into honest match probabilities. Design and roadmap:
+`docs/superpowers/specs/2026-11-07-football-predictor-design.md`. Build plans: `docs/superpowers/plans/`.
+
+## Commands (Windows, run from the project root)
+- Install: `uv sync`
+- All tests: `uv run pytest` (about 4 minutes; internet tests are skipped)
+- One test file: `uv run pytest tests/models/test_goals.py -q`
+- Internet tests: `uv run pytest -m network`
+- Load data: `uv run fpred load-history --seasons 10`, then `uv run fpred status`
+- Check the model: `uv run fpred replay`; tune it: `uv run fpred tune`
+
+## Rules that keep the numbers honest
+- Point-in-time: a prediction may only use data from before kickoff. Training is strictly before the
+  cut-off date (`match_date < as_of`).
+- Test seasons (2023-24 onward) are for judging only. Never choose settings by looking at them.
+- A market is "tested: beats guessing" only if its edge is more than twice its noise
+  (`verdict_from_edge` in `src/fpred/evaluate/report.py`); anything untested says "not reliable yet".
+- Never present a probability as a certainty or call anything a "sure win".
+- Raw downloads in `data/raw/` stay untouched; the database must be rebuildable from them.
+
+## Conventions
+- Write the failing test first, watch it fail, then the code.
+- Library code logs; only `src/fpred/cli.py` prints.
+- Sources plug in through `DataSource` / `OddsSource` in `src/fpred/sources/base.py`.
+- Keys live in `.env` (gitignored); `.env.example` lists the names with empty values.
+
+## Gotchas
+- pandas 3: use `.dt.day_of_week`, not `.dt.weekday` (deprecated, warns).
+- Windows needs the `tzdata` package for UK kickoff times.
+- Saved model settings are per league (`data/goals_settings_<code>.json`) and are refused if the model
+  changed; bump `MODEL_VERSION` in `src/fpred/models/goals.py` whenever the model changes.
+- `src/ingestion/` was made by another tool (FreeLLMAPI): untracked and unused. Don't import, edit or
+  commit it.
+- `graphify-out/` is a generated knowledge graph of this project; don't edit it by hand.

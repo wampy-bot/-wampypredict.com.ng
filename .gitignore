@@ -10,10 +10,12 @@ dist/
 
 # Secrets: never commit. Keys go in .env; .env.example holds empty keys only.
 .env
+CLAUDE.local.md
 
 # Downloaded and generated data: rebuildable, so not committed
 data/
 reports/
+graphify-out/
 
 # Brainstorming mockups (local only)
 .superpowers/
