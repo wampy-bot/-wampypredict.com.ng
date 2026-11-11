@@ -1,15 +1,24 @@
-"""What the owner chose: favourite teams, the slip and its filters.
+"""What can't be rebuilt from the raw downloads: the owner's choices (favourite teams, the
+slip and its filters, typed odds) and the frozen predictions.
 
-Kept in its own file (``data/owner.db``), apart from the football database, because it can't be
-rebuilt from the raw downloads. Every function commits its own change.
+Kept in its own file (``data/owner.db``), apart from the football database. Every function
+commits its own change.
+
+A prediction is frozen when issued: one copy per match per day, written once and never edited.
+The one that counts for a match is the last issue made before its kickoff.
 """
 
 from __future__ import annotations
 
 import sqlite3
+from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from fpred.slip import Filters
+
+if TYPE_CHECKING:
+    from fpred.predict import MatchPrediction
 
 OWNER_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS favourites (team TEXT PRIMARY KEY);
@@ -21,7 +30,23 @@ CREATE TABLE IF NOT EXISTS slip_items (
   pinned INTEGER NOT NULL DEFAULT 0, book_odds REAL,
   UNIQUE (competition, match_date, home, away, key));
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS predictions (
+  competition TEXT NOT NULL, match_date TEXT NOT NULL, home TEXT NOT NULL, away TEXT NOT NULL,
+  kickoff_utc TEXT, issued_on TEXT NOT NULL, issued_utc TEXT NOT NULL,
+  market TEXT NOT NULL, key TEXT NOT NULL, label TEXT NOT NULL,
+  chance REAL NOT NULL, verdict TEXT NOT NULL, little_data INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (competition, match_date, home, away, key, issued_on));
+CREATE TABLE IF NOT EXISTS typed_odds (
+  competition TEXT NOT NULL, match_date TEXT NOT NULL, home TEXT NOT NULL, away TEXT NOT NULL,
+  kickoff_utc TEXT, key TEXT NOT NULL, label TEXT NOT NULL,
+  odds REAL NOT NULL, chance REAL NOT NULL, verdict TEXT NOT NULL, typed_utc TEXT NOT NULL,
+  PRIMARY KEY (competition, match_date, home, away, key));
 """
+_STAMP = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def _stamp(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).strftime(_STAMP)
 
 
 def connect_owner(path: Path) -> sqlite3.Connection:
@@ -92,3 +117,72 @@ def save_filters(conn: sqlite3.Connection, filters: Filters) -> None:
               "slip_odds_max": "" if filters.odds_max is None else str(filters.odds_max)}
     conn.executemany("INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)", values.items())
     conn.commit()
+
+
+def get_setting(conn: sqlite3.Connection, name: str) -> str | None:
+    row = conn.execute("SELECT value FROM settings WHERE name = ?", (name,)).fetchone()
+    return None if row is None else row[0]
+
+
+def set_setting(conn: sqlite3.Connection, name: str, value: str) -> None:
+    conn.execute("INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)", (name, value))
+    conn.commit()
+
+
+def freeze(conn: sqlite3.Connection, competition: str, match_date: str, kickoff_utc: str | None,
+           prediction: MatchPrediction, issued_on: date, now: datetime) -> int:
+    """Store today's copy of every line of ``prediction``; returns how many rows were new.
+
+    A second call on the same day changes nothing, so a frozen row is never edited.
+    """
+    rows = [(competition, match_date, prediction.home, prediction.away, kickoff_utc,
+             issued_on.isoformat(), _stamp(now), card.title, line.key, line.label,
+             float(line.chance), line.verdict, int(bool(prediction.little_data)))
+            for card in prediction.cards for line in card.lines]
+    before = conn.total_changes
+    conn.executemany(
+        "INSERT OR IGNORE INTO predictions (competition, match_date, home, away, kickoff_utc, "
+        "issued_on, issued_utc, market, key, label, chance, verdict, little_data) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+    conn.commit()
+    return conn.total_changes - before
+
+
+def frozen(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """For each match, every line of its last issue made before kickoff.
+
+    "Before kickoff" = issued no later than the match day and, where the kickoff time is known,
+    before that time. An issue made on the match day uses only matches from earlier days.
+    """
+    return conn.execute(
+        "SELECT p.* FROM predictions p JOIN ("
+        "  SELECT competition, match_date, home, away, MAX(issued_on) AS issued_on "
+        "  FROM predictions WHERE issued_on <= match_date "
+        "  AND (kickoff_utc IS NULL OR issued_utc < kickoff_utc) "
+        "  GROUP BY competition, match_date, home, away) last "
+        "USING (competition, match_date, home, away, issued_on) "
+        "ORDER BY p.match_date, p.competition, p.home, p.rowid").fetchall()
+
+
+def record_odds(conn: sqlite3.Connection, competition: str, match_date: str, home: str,
+                away: str, kickoff_utc: str | None, key: str, label: str, odds: float,
+                chance: float, verdict: str, now: datetime) -> None:
+    """Remember the odds the owner typed for a line, with the chance shown at that moment.
+    Typing again replaces the earlier entry."""
+    conn.execute(
+        "INSERT OR REPLACE INTO typed_odds (competition, match_date, home, away, kickoff_utc, "
+        "key, label, odds, chance, verdict, typed_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (competition, match_date, home, away, kickoff_utc, key, label, odds, chance, verdict,
+         _stamp(now)))
+    conn.commit()
+
+
+def forget_odds(conn: sqlite3.Connection, competition: str, match_date: str, home: str,
+                away: str, key: str) -> None:
+    conn.execute("DELETE FROM typed_odds WHERE competition = ? AND match_date = ? AND home = ? "
+                 "AND away = ? AND key = ?", (competition, match_date, home, away, key))
+    conn.commit()
+
+
+def typed_odds(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM typed_odds ORDER BY match_date, typed_utc, key").fetchall()

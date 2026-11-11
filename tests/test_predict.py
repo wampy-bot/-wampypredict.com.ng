@@ -126,6 +126,25 @@ def test_the_days_fit_is_cached(paths, monkeypatch) -> None:
     assert calls == [TODAY, date(2026, 6, 2)]
 
 
+def test_new_results_in_the_database_mean_a_new_fit_the_same_day(paths, monkeypatch) -> None:
+    import os
+    calls = []
+    real = predict_module.fit_goals
+
+    def counting(*args, **kwargs):
+        calls.append(args[1])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(predict_module, "fit_goals", counting)
+    predictor = make(paths)
+    predictor.predict("T19", "T00", TODAY)
+    stamp = os.stat(paths.db).st_mtime_ns + 5_000_000_000    # the daily job wrote new results
+    os.utime(paths.db, ns=(stamp, stamp))
+    predictor.predict("T19", "T00", TODAY)
+    predictor.predict("T05", "T06", TODAY)
+    assert calls == [TODAY, TODAY]
+
+
 def test_too_little_history_is_refused(tmp_path, league) -> None:
     paths = get_paths(tmp_path)
     paths.ensure()

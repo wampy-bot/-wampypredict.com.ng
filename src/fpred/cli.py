@@ -1,5 +1,5 @@
-"""Command line: ``fpred load-history``, ``status``, ``replay``, ``tune``, ``tune-counts``
-and ``serve``.
+"""Command line: ``fpred load-history``, ``status``, ``replay``, ``tune``, ``tune-counts``,
+``daily`` and ``serve``.
 
 This is the only module that prints; everything else logs.
 """
@@ -15,6 +15,7 @@ from collections.abc import Callable
 from datetime import date, datetime, timezone
 
 from fpred.config import Paths, get_paths, load_env
+from fpred.daily import run_daily
 from fpred.db.connection import connect, init_db
 from fpred.db.matches import season_counts
 from fpred.db.odds import benchmark_odds
@@ -67,6 +68,8 @@ def _parser() -> argparse.ArgumentParser:
     counts.add_argument("--competition", default="ALL", type=str.upper, choices=_CHOICES)
     counts.add_argument("--test-seasons", type=int, default=4)
     counts.add_argument("--tuning-seasons", type=int, default=3)
+    commands.add_parser(
+        "daily", help="refresh results, freeze the next 7 days of predictions, count settled")
     web = commands.add_parser("serve", help="show the predictions as pages for the phone")
     web.add_argument("--port", type=int, default=8000)
     return parser
@@ -156,6 +159,28 @@ def _tune(conn: sqlite3.Connection, paths: Paths, competition: str, test_seasons
     print(f"Settings: {paths.goals_settings(competition)}")
     print(f"Full report: {report_path}")
     return 0
+
+
+def _daily(paths: Paths, fetcher: Fetcher, today: date) -> int:
+    source = FootballDataUK(RawStore(paths.raw), fetcher=fetcher, today=lambda: today)
+    summary = run_daily(paths, source, today, datetime.now(timezone.utc))
+    print(f"Results: {summary.new_results} new, {summary.updated_results} checked again.")
+    for failure in summary.failed:
+        print(f"  did not load: {failure}")
+    if summary.fixtures_error:
+        print(f"Fixtures: could not be fetched ({summary.fixtures_error}). "
+              "Nothing was frozen today.")
+    else:
+        print(f"Frozen: {summary.frozen_matches} of {summary.fixtures} open matches in the next "
+              f"7 days ({summary.new_lines} new lines).")
+    for reason in summary.skipped:
+        print(f"  no prediction: {reason}")
+    print(f"Report card so far: {summary.settled_matches} frozen matches have a result, "
+          f"{summary.waiting_matches} are still to be played.")
+    if not summary.ok:
+        print("Something did not work today. Check the internet connection and run it again: "
+              "uv run fpred daily")
+    return 0 if summary.ok else 1
 
 
 def _tune_counts(conn: sqlite3.Connection, paths: Paths, competition: str, test_seasons: int,
@@ -249,6 +274,9 @@ def main(argv: list[str] | None = None, *, paths: Paths | None = None,
         if args.command == "serve":
             conn.close()  # the pages open their own connections
             return _serve(paths, fetcher or http_get, server or _run_uvicorn, args.port, today)
+        if args.command == "daily":
+            conn.close()  # the job opens its own connections
+            return _daily(paths, fetcher or http_get, day)
         codes = competitions_for(getattr(args, "competition", "E0"))
         if args.command == "load-history":
             return max(_load_history(conn, paths, code, args.seasons, fetcher or http_get, day)

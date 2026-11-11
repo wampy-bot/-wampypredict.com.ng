@@ -14,6 +14,8 @@ Personal app that turns free football data into honest match probabilities. Desi
   `--competition all` tunes every league and takes a long time)
 - Test the count markets (corners, cards, shots, saves, fouls, reds): `uv run fpred tune-counts`
   (all leagues, about 12 minutes; writes `data/count_settings_<code>.json`).
+- Daily job: `uv run fpred daily` (refresh results, freeze the next 7 days, count settled).
+  Task Scheduler setup: `scripts/install-daily-task.ps1`.
 - Leagues and their page names live in `src/fpred/leagues.py`.
 - Phone pages: `uv run fpred serve` (prints the address for the phone; `--port 8010` if 8000 is taken).
   PIN and cookie secret: `FPRED_PIN` and `FPRED_SECRET` in `.env`; without a PIN it makes one per run.
@@ -40,7 +42,10 @@ Personal app that turns free football data into honest match probabilities. Desi
   changed; bump `MODEL_VERSION` in `src/fpred/models/goals.py` whenever the model changes.
 - `src/ingestion/` was made by another tool (FreeLLMAPI): untracked and unused. Don't import, edit or
   commit it.
-- `data/owner.db` holds the owner's favourites, slip and filters. It is not rebuildable from
+- Frozen predictions (`predictions` in `data/owner.db`) are written once per match per day
+  and never updated or deleted; only `INSERT OR IGNORE`. The report scores the last copy issued
+  before kickoff (`frozen()` in `src/fpred/db/owner.py`).
+- `data/owner.db` also holds the owner's favourites, slip, filters and typed odds. It is not rebuildable from
   `data/raw/`, so never delete it when rebuilding `data/football.db`.
 - Count markets get one verdict per statistic and league (`judge_stats` in
   `src/fpred/evaluate/counts.py`), never one per line; bump `COUNT_MODEL_VERSION` there whenever

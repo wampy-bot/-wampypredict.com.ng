@@ -32,6 +32,9 @@ from fpred.leagues import LEAGUES
 from fpred.predict import Line, MatchPrediction
 from fpred.slip import LEVELS, Filters, Pick, parse_odds, slip_total, sort_slip
 from fpred.sources.base import SourceError
+from fpred.timing import kicked_off as _kicked_off
+from fpred.timing import parse_utc as _parse_utc
+from fpred.value import Value, judge_value
 
 log = logging.getLogger(__name__)
 
@@ -90,22 +93,9 @@ def _short_date(day: str) -> str:
     return f"{d.day} {d:%b} {d.year}"
 
 
-def _parse_utc(kickoff_utc: object) -> datetime | None:
-    if not isinstance(kickoff_utc, str):
-        return None
-    return datetime.strptime(kickoff_utc, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-
-
 def _local_time(kickoff_utc: object, tz: tzinfo | None) -> str:
     utc = _parse_utc(kickoff_utc)
     return utc.astimezone(tz).strftime("%H:%M") if utc else ""
-
-
-def _kicked_off(match_date: str, kickoff_utc: object, now: datetime, today: date) -> bool:
-    if match_date < today.isoformat():
-        return True
-    kickoff = _parse_utc(kickoff_utc)
-    return kickoff is not None and kickoff <= now
 
 
 def _local_path(target: str | None, default: str = "/") -> str:
@@ -269,7 +259,11 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
             prediction = predictors[competition].predict(home, away, today())
         except ValueError as exc:
             return message(503, "Match", f"No prediction yet: {exc}")
+        started = _kicked_off(match_date, fixture["kickoff_utc"], now(), today())
         with owner() as conn:
+            if not started:   # showing a prediction issues it: keep today's copy, once
+                store.freeze(conn, competition, match_date, fixture["kickoff_utc"], prediction,
+                             today(), now())
             starred = store.favourites(conn)
             on_slip = {r["key"] for r in store.picks(conn)
                        if (r["competition"], r["home"], r["away"], r["match_date"])
@@ -277,7 +271,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         return page("match.html", p=prediction, league=fixture["league"], m=fixture,
                     day=_day_heading(match_date), time=fixture["time"], starred=starred,
                     on_slip=on_slip, here=_match_path(competition, home, away, match_date),
-                    started=_kicked_off(match_date, fixture["kickoff_utc"], now(), today()))
+                    started=started)
 
     # --- slip ----------------------------------------------------------------------------
 
@@ -326,9 +320,12 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         one_in = (round(1 / total.chance)
                   if total.chance and not total.impossible and total.chance <= 0.5 else None)
         typed = [p.book_odds for p in kept if p.book_odds is not None]
+        values: dict[int, Value] = {
+            p.item_id: judge_value(p.chance, p.book_odds, p.verdict)
+            for p in kept if p.book_odds is not None and p.chance is not None}
         return page("slip.html", slip=slip, total=total, one_in=one_in, filters=filters,
                     levels=LEVELS, book_total=math.prod(typed) if typed else None,
-                    book_complete=len(typed) == len(kept))
+                    book_complete=len(typed) == len(kept), values=values)
 
     @app.post("/slip/add")
     async def slip_add(request: Request) -> Response:
@@ -374,10 +371,28 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         return await change(request, lambda conn, form: store.set_pinned(
             conn, item(form), form.get("on") == "1"))
 
+    def type_odds(conn: sqlite3.Connection, form: dict[str, str]) -> None:
+        """Save the typed odds on the slip line and on the permanent record, with the chance
+        shown right now. Nothing changes once the match has kicked off."""
+        row = next((r for r in store.picks(conn) if r["item_id"] == item(form)), None)
+        if row is None:
+            return
+        (pick,) = todays_picks([row])
+        if pick.kicked_off:
+            return
+        odds = parse_odds(form.get("odds", ""))
+        store.set_book_odds(conn, pick.item_id, odds)
+        if odds is None:
+            store.forget_odds(conn, pick.competition, pick.match_date, pick.home, pick.away,
+                              pick.key)
+        elif pick.chance is not None:
+            store.record_odds(conn, pick.competition, pick.match_date, pick.home, pick.away,
+                              row["kickoff_utc"], pick.key, pick.label, odds, pick.chance,
+                              pick.verdict, now())
+
     @app.post("/slip/odds")
     async def slip_odds(request: Request) -> Response:
-        return await change(request, lambda conn, form: store.set_book_odds(
-            conn, item(form), parse_odds(form.get("odds", ""))))
+        return await change(request, type_odds)
 
     @app.post("/slip/remove")
     async def slip_remove(request: Request) -> Response:

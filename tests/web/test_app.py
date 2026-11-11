@@ -37,13 +37,14 @@ FIXTURES = pd.DataFrame(
 class FakePredictor:
     """Returns fixed chances, to check how the page shows them."""
 
-    def __init__(self, chances=(0.5, 0.3, 0.2), error: Exception | None = None) -> None:
-        self.chances, self.error = chances, error
+    def __init__(self, chances=(0.5, 0.3, 0.2), error: Exception | None = None,
+                 verdict: str = NOT_YET) -> None:
+        self.chances, self.error, self.verdict = chances, error, verdict
 
     def predict(self, home: str, away: str, today: date) -> MatchPrediction:
         if self.error:
             raise self.error
-        lines = tuple(Line(key, f"{key} label", chance, NOT_YET)
+        lines = tuple(Line(key, f"{key} label", chance, self.verdict)
                       for key, chance in zip(("home", "draw", "away"), self.chances))
         return MatchPrediction(home, away, (Card("Match result", lines, ("a reason",)),),
                                (), 1.5, 1.0, True)

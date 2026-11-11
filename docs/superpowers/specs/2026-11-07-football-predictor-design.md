@@ -320,6 +320,26 @@ Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
    On the slip, two lines on the same count in one match are priced exactly; a count line with
    anything else in the same match is multiplied and marked approximate (10.2).
 5. Slip builder, daily job and frozen predictions.
+   **Built** 2026-11-11 (the slip itself came with step 7b):
+   - Frozen predictions live in `data/owner.db`, not the football database, because they can't
+     be rebuilt. One copy per match per day, written once and never edited. The copy that counts
+     for a match is the last one issued before kickoff. Copies are made by the daily job for
+     every open match in the next 7 days, and whenever a match page is opened. **(design call)**
+   - `uv run fpred daily`: reloads the current season for every league, freezes the week, and
+     says how many frozen matches now have a result. `scripts/install-daily-task.ps1` registers
+     it with Task Scheduler at 08:00 with "run as soon as possible after a missed start". A day
+     the PC was off is caught up for results but has no frozen copy; that can't be made up.
+   - Settling is not stored: `src/fpred/settle.py` works out win or lose from the stored result
+     each time, so a corrected result corrects the report.
+   - Value badge (10.3) on the slip, where the odds are typed, not on the match page
+     **(design call: about 70 odds boxes per match page is too much on a phone)**. Margin 10%,
+     and only for markets labelled "tested: beats guessing". The margin is a judgement, not
+     derived from a replay of value bets: that needs a replay of the tuning seasons with odds,
+     which is not built. The report card's pretend profit and loss is the check.
+   - Typed odds are also kept in `typed_odds` with the chance shown when they were typed, so
+     the record survives the slip being emptied. Nothing can be typed after kickoff.
+   - The page refits its models when the football database file changes, so it never lags the
+     daily job by a day.
 6. Report card, Forebet entry, "disagree" flags. This must be ready before the one-month test starts.
 7. The other 21 tier-1 divisions.
    **Part built** 2026-11-11 **(owner chose these seven)**: Spain SP1, Italy I1, Germany D1, France

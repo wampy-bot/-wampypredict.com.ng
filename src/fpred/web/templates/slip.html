@@ -52,6 +52,9 @@
     <span class="badge{% if p.verdict == BEATS %} ok{% endif %}">{{ p.verdict }}</span>
     <span class="odds">fair odds {{ p.chance|fair_odds }}</span>
   </div>
+  {% if p.item_id in values %}
+  <p class="value{% if values[p.item_id].flagged %} flag{% endif %}">{{ values[p.item_id].text }}</p>
+  {% endif %}
   {% if p.pinned %}
   <p class="sub">Pinned: you chose to keep this whatever the filters say.
     {% if failed %}Without the pin it would go: {{ failed|join("; ") }}.{% endif %}</p>
@@ -83,6 +86,13 @@
   <button class="quiet" type="button"
           onclick="var t=document.getElementById('copy');t.select();document.execCommand('copy');this.textContent='Copied'">Copy text</button>
 </section>
+{% endif %}
+
+{% if values %}
+<p class="sub">Value compares the model's chance with the odds you typed.
+  In testing, bookmakers were more accurate than this model on match results,
+  so a flag is a reason to look closer and nothing more.
+  Flags need a tested market and more than 10% in hand.</p>
 {% endif %}
 
 {% if slip.removed %}

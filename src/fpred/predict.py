@@ -248,7 +248,8 @@ def _count_card(model: CountModel, settings: CountSettings | None, home: str,
 
 
 class Predictor:
-    """Market chances for one match, from a goals model fitted once per day."""
+    """Market chances for one match, from models fitted once per day, and again whenever
+    the database file changes (the daily job loaded new results)."""
 
     def __init__(self, db_path: Path, settings_path: Path, competition: str = "E0",
                  count_settings_path: Path | None = None) -> None:
@@ -257,7 +258,7 @@ class Predictor:
         self._count_settings_path = count_settings_path
         self._competition = competition
         self._lock = threading.Lock()
-        self._day: date | None = None
+        self._day: tuple[date, int] | None = None   # the day and the database file's stamp
         self._model: _DayModel | None = None
 
     def _fit(self, today: date) -> _DayModel:
@@ -284,10 +285,14 @@ class Predictor:
                          counts, count_settings)
 
     def _model_for(self, today: date) -> _DayModel:
+        try:
+            stamp = self._db_path.stat().st_mtime_ns
+        except OSError:
+            stamp = 0
         with self._lock:
-            if self._model is None or self._day != today:
+            if self._model is None or self._day != (today, stamp):
                 self._model = self._fit(today)
-                self._day = today
+                self._day = (today, stamp)
             return self._model
 
     def grid(self, home: str, away: str, today: date) -> np.ndarray:

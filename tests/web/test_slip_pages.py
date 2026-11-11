@@ -3,7 +3,8 @@
 import re
 from datetime import datetime, timezone
 
-from fpred.evaluate.report import NOT_YET
+from fpred.db.owner import connect_owner, frozen, typed_odds
+from fpred.evaluate.report import BEATS, NOT_YET
 from tests.web.test_app import EVIL, FakePredictor, client_for, logged_in
 
 T19 = {"competition": "E0", "home": "T19", "away": "T00", "date": "2026-06-01"}
@@ -225,3 +226,85 @@ def test_team_names_are_escaped_on_the_slip(tmp_path) -> None:
     add(client, {"competition": "E0", "home": EVIL, "away": "T03", "date": "2026-06-07"})
     html = client.get("/slip").text
     assert "<i>Evil" not in html and "&lt;i&gt;Evil &amp; Sons v T03" in html
+
+
+# --- step 5: value badge, typed odds on record, frozen predictions ---------------------------
+
+def test_typed_odds_get_a_value_badge_only_when_the_market_is_tested(tmp_path) -> None:
+    client = logged_in(owner_db=tmp_path / "owner.db", predictor=FakePredictor(verdict=BEATS))
+    add(client)                                             # home: 50%
+    client.post("/slip/odds", data={"id": item_id(client.get("/slip").text, "home label"),
+                                    "odds": "2.40"})
+    html = client.get("/slip").text
+    assert "Value flag: +20%" in html and 'class="value flag"' in html
+    assert "bookmakers were more accurate" in html          # the honest caution
+    client.post("/slip/odds", data={"id": item_id(html, "home label"), "odds": "2.10"})
+    html = client.get("/slip").text
+    assert "inside the 10% margin" in html and 'class="value flag"' not in html
+
+    untested = logged_in(owner_db=tmp_path / "other.db")    # lines say "not reliable yet"
+    add(untested)
+    untested.post("/slip/odds", data={"id": item_id(untested.get("/slip").text, "home label"),
+                                      "odds": "3.00"})
+    html = untested.get("/slip").text
+    assert "not counted as value" in html and 'class="value flag"' not in html
+
+
+def test_typed_odds_are_kept_on_record_with_the_chance_shown(tmp_path) -> None:
+    owner = tmp_path / "owner.db"
+    client = logged_in(owner_db=owner, predictor=FakePredictor(verdict=BEATS))
+    add(client)
+    slip_id = item_id(client.get("/slip").text, "home label")
+    client.post("/slip/odds", data={"id": slip_id, "odds": "2.40"})
+    conn = connect_owner(owner)
+    (row,) = typed_odds(conn)
+    assert (row["home"], row["away"], row["key"], row["odds"], row["chance"], row["verdict"]) == (
+        "T19", "T00", "home", 2.40, 0.5, BEATS)
+    conn.close()
+    client.post("/slip/remove", data={"id": slip_id})       # leaving the slip keeps the record
+    conn = connect_owner(owner)
+    assert len(typed_odds(conn)) == 1
+    conn.close()
+    add(client)
+    client.post("/slip/odds", data={"id": item_id(client.get("/slip").text, "home label"),
+                                    "odds": ""})            # clearing the box forgets it
+    conn = connect_owner(owner)
+    assert typed_odds(conn) == []
+    conn.close()
+
+
+def test_odds_cannot_be_changed_after_kickoff(tmp_path) -> None:
+    owner = tmp_path / "owner.db"
+    early = lambda: datetime(2026, 6, 1, 18, 59, tzinfo=timezone.utc)  # noqa: E731
+    late = lambda: datetime(2026, 6, 1, 19, 0, tzinfo=timezone.utc)   # noqa: E731
+    client = logged_in(owner_db=owner, now=early, predictor=FakePredictor(verdict=BEATS))
+    add(client)
+    slip_id = item_id(client.get("/slip").text, "home label")
+    client.post("/slip/odds", data={"id": slip_id, "odds": "2.40"})
+    after = logged_in(owner_db=owner, now=late, predictor=FakePredictor(verdict=BEATS))
+    after.post("/slip/odds", data={"id": slip_id, "odds": "9.00"})
+    conn = connect_owner(owner)
+    assert [r["odds"] for r in typed_odds(conn)] == [2.40]
+    conn.close()
+
+
+def test_opening_a_match_page_freezes_what_it_shows(tmp_path) -> None:
+    owner = tmp_path / "owner.db"
+    client = logged_in(owner_db=owner)
+    assert client.get(MATCH).status_code == 200
+    client.get(MATCH)                                       # a second look changes nothing
+    conn = connect_owner(owner)
+    rows = frozen(conn)
+    assert [(r["key"], r["chance"], r["issued_on"]) for r in rows] == [
+        ("home", 0.5, "2026-06-01"), ("draw", 0.3, "2026-06-01"), ("away", 0.2, "2026-06-01")]
+    assert rows[0]["kickoff_utc"] == "2026-06-01T19:00:00Z"
+    conn.close()
+
+
+def test_a_match_page_opened_after_kickoff_freezes_nothing(tmp_path) -> None:
+    owner = tmp_path / "owner.db"
+    late = lambda: datetime(2026, 6, 1, 19, 30, tzinfo=timezone.utc)  # noqa: E731
+    assert logged_in(owner_db=owner, now=late).get(MATCH).status_code == 200
+    conn = connect_owner(owner)
+    assert conn.execute("SELECT COUNT(*) FROM predictions").fetchone()[0] == 0
+    conn.close()

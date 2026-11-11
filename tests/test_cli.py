@@ -180,3 +180,28 @@ def test_serve_without_a_pin_makes_one_for_this_run(tmp_path, capsys, monkeypatc
     pin = re.search(r"PIN for this run: (\d{6})", capsys.readouterr().out).group(1)
     assert client.post("/login", data={"pin": ""}).status_code == 401
     assert client.post("/login", data={"pin": pin}).status_code == 303
+
+
+def test_daily_loads_results_freezes_the_week_and_says_so(tmp_path, capsys) -> None:
+    from fpred.db.owner import connect_owner, frozen
+    paths = get_paths(tmp_path)
+    paths.ensure()
+    conn = connect(paths.db); init_db(conn)
+    upsert_matches(conn, simulate_league(seasons=2, start_year=2025)[0], "football_data_uk",
+                   datetime(2026, 11, 9, tzinfo=timezone.utc))
+    conn.close()
+
+    def fetch(url: str) -> bytes:
+        if url.endswith("fixtures.csv"):
+            return ("Div,Date,Time,HomeTeam,AwayTeam\n"
+                    "E0,12/11/2026,20:00,T01,T02\n").encode()
+        raise SourceError("no such file")           # every season file fails to download
+
+    code = main(["daily"], paths=paths, fetcher=fetch, today=date(2026, 11, 10))
+    out = capsys.readouterr().out
+    assert code == 1                                # results did not refresh: say so, loudly
+    assert "Results: 0 new" in out and "did not load" in out
+    assert "Frozen: 1 of 1 open matches" in out
+    conn = connect_owner(paths.owner_db)
+    assert {(r["home"], r["away"]) for r in frozen(conn)} == {("T01", "T02")}
+    conn.close()

@@ -1,0 +1,124 @@
+"""The daily job (spec 10.4): refresh results, freeze the coming week's predictions, and count
+what has been settled.
+
+Run it once a day (``uv run fpred daily``; Windows Task Scheduler does this). If the PC was off,
+the next run catches up on results, because the current season's file always holds every match
+played so far. Predictions can't be caught up: a day with no run has no frozen copy, and the
+report card only ever scores copies frozen before kickoff.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+
+from fpred.config import Paths
+from fpred.db import owner as store
+from fpred.db.connection import connect, init_db
+from fpred.pipeline import load_history
+from fpred.predict import Predictor
+from fpred.settle import results_between
+from fpred.sources.base import SourceError
+from fpred.sources.football_data_uk import current_season_start
+from fpred.timing import kicked_off
+
+log = logging.getLogger(__name__)
+
+DAYS_AHEAD = 7
+LAST_RUN = "daily_last_run"
+
+
+@dataclass
+class DailySummary:
+    new_results: int = 0
+    updated_results: int = 0
+    failed: list[str] = field(default_factory=list)       # leagues whose results did not load
+    fixtures_error: str | None = None
+    fixtures: int = 0                                     # open matches in the next 7 days
+    frozen_matches: int = 0                               # of those, with a frozen copy for today
+    new_lines: int = 0                                    # lines written by this run
+    skipped: list[str] = field(default_factory=list)      # matches or leagues with no prediction
+    settled_matches: int = 0                              # frozen matches that now have a result
+    waiting_matches: int = 0                              # frozen matches still to be played
+
+    @property
+    def ok(self) -> bool:
+        return not self.failed and self.fixtures_error is None
+
+
+def run_daily(paths: Paths, source, today: date, now: datetime) -> DailySummary:
+    """``source`` is a ``DataSource`` that can also ``fetch_fixtures(competitions)``."""
+    summary = DailySummary()
+    codes = tuple(source.capabilities.competitions)
+    season = current_season_start(today)
+
+    conn = connect(paths.db)
+    try:
+        init_db(conn)
+        for code in codes:
+            for result in load_history(conn, source, code, [season], now):
+                if result.failed:
+                    summary.failed.append(f"{code} {result.season}: {result.failed}")
+                summary.new_results += result.inserted
+                summary.updated_results += result.updated
+    finally:
+        conn.close()
+
+    owner = store.connect_owner(paths.owner_db)
+    try:
+        try:
+            table = source.fetch_fixtures(codes)
+        except SourceError as exc:
+            log.warning("no fixtures: %s", exc)
+            summary.fixtures_error = str(exc)
+            table = None
+        if table is not None:
+            _freeze_week(paths, owner, table, codes, today, now, summary)
+        _count_settled(paths, owner, summary)
+        store.set_setting(owner, LAST_RUN,
+                          now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    finally:
+        owner.close()
+    return summary
+
+
+def _freeze_week(paths: Paths, owner, table, codes: tuple[str, ...], today: date, now: datetime,
+                 summary: DailySummary) -> None:
+    last = (today + timedelta(days=DAYS_AHEAD - 1)).isoformat()
+    predictors: dict[str, Predictor] = {}
+    no_model: set[str] = set()
+    for row in table.to_dict("records"):
+        code, match_date = row["competition"], row["match_date"]
+        kickoff = row["kickoff_utc"] if isinstance(row["kickoff_utc"], str) else None
+        if (code not in codes or not today.isoformat() <= match_date <= last
+                or kicked_off(match_date, kickoff, now, today)):
+            continue
+        summary.fixtures += 1
+        if code in no_model:
+            continue
+        predictor = predictors.setdefault(code, Predictor(
+            paths.db, paths.goals_settings(code), code, paths.count_settings(code)))
+        try:
+            prediction = predictor.predict(row["home_team"], row["away_team"], today)
+        except ValueError as exc:
+            no_model.add(code)
+            summary.skipped.append(f"{code}: {exc}")
+            continue
+        summary.new_lines += store.freeze(owner, code, match_date, kickoff, prediction, today, now)
+        summary.frozen_matches += 1
+
+
+def _count_settled(paths: Paths, owner, summary: DailySummary) -> None:
+    matches = {(r["competition"], r["match_date"], r["home"], r["away"])
+               for r in store.frozen(owner)}
+    if not matches:
+        return
+    dates = [m[1] for m in matches]
+    conn = connect(paths.db)
+    try:
+        results = results_between(conn, min(dates), max(dates))
+    finally:
+        conn.close()
+    summary.settled_matches = sum(1 for m in matches if m in results)
+    summary.waiting_matches = len(matches) - summary.settled_matches
