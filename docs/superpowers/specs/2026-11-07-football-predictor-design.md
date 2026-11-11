@@ -301,6 +301,14 @@ Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
 5. Slip builder, daily job and frozen predictions.
 6. Report card, Forebet entry, "disagree" flags. This must be ready before the one-month test starts.
 7. The other 21 tier-1 divisions.
+   **Part built** 2026-11-11 **(owner chose these seven)**: Spain SP1, Italy I1, Germany D1, France
+   F1, Netherlands N1, Portugal P1 and the Championship E1, 10 seasons each, each league tuned on
+   its own (settings chosen on 2020-21..2022-23, judged on 2023-24..2026-27) and shown on the
+   fixtures page grouped by league. 1X2 and half-time result are "tested: beats guessing" in all
+   eight leagues (bookmakers are still better everywhere); the other labels differ by league, e.g.
+   over 2.5 is tested in Spain, Germany and France but not in England, Italy, the Netherlands or
+   Portugal. The Championship is the weakest: its 1X2 edge is about a quarter of the Premier
+   League's. See `reports/tuning_<code>.md`. The remaining tier-1 divisions are not built.
 7b. Slip filters, match extras and favourites (section 10.5) **(owner, 2026-11-10)**: slip builder
    with confidence level, odds-range and home/away filters, pinned bankers and a "removed games"
    list with reasons; head-to-head and top 3 exact scores on the match page; favourite teams shown

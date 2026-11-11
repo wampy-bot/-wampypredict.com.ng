@@ -8,8 +8,11 @@ Personal app that turns free football data into honest match probabilities. Desi
 - All tests: `uv run pytest` (about 4 minutes; internet tests are skipped)
 - One test file: `uv run pytest tests/models/test_goals.py -q`
 - Internet tests: `uv run pytest -m network`
-- Load data: `uv run fpred load-history --seasons 10`, then `uv run fpred status`
-- Check the model: `uv run fpred replay`; tune it: `uv run fpred tune`
+- Load data: `uv run fpred load-history --seasons 10` (all eight leagues; `--competition E0` for
+  one), then `uv run fpred status`
+- Check the model: `uv run fpred replay`; tune it: `uv run fpred tune` (one league, default E0;
+  `--competition all` tunes every league and takes a long time)
+- Leagues and their page names live in `src/fpred/leagues.py`.
 - Phone pages: `uv run fpred serve` (prints the address for the phone; `--port 8010` if 8000 is taken).
   PIN and cookie secret: `FPRED_PIN` and `FPRED_SECRET` in `.env`; without a PIN it makes one per run.
 

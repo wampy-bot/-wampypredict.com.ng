@@ -1,21 +1,28 @@
 {% extends "base.html" %}
 {% block body %}
-<h1>Premier League</h1>
+<h1>Fixtures</h1>
 <p class="sub">Matches in the next 7 days. Tap one for its chances.</p>
-{% if not days %}
-<p class="card">No Premier League matches in the next 7 days.
+{% if not leagues %}
+<p class="card">No matches in the next 7 days.
 {% if newest %}The newest match in the fixture list is {{ newest }}. football-data.co.uk adds the
 next round a few days before it is played, so look again then.{% endif %}</p>
 {% endif %}
-{% for day, matches in days.items() %}
-<h2>{{ day }}</h2>
+{% if leagues|length > 1 %}
+<nav class="chips" aria-label="Leagues">
+  {% for league in leagues %}<a href="#{{ league.code }}">{{ league.name }}</a>{% endfor %}
+</nav>
+{% endif %}
+{% for league in leagues %}
+<h2 class="league" id="{{ league.code }}">{{ league.name }}</h2>
+{% for day, matches in league.days.items() %}
+<h3 class="day">{{ day }}</h3>
 {% for m in matches %}
-<a class="card fixture"
-   href="/match/{{ m.home_team|urlencode }}/{{ m.away_team|urlencode }}/{{ m.match_date }}">
+<a class="card fixture" href="/match/{{ m.competition|urlencode }}/{{ m.home_team|urlencode }}/{{ m.away_team|urlencode }}/{{ m.match_date }}">
   <span class="time">{{ m.time or "–" }}</span>
   <span class="teams">{{ m.home_team }} v {{ m.away_team }}</span>
   <span class="go" aria-hidden="true">›</span>
 </a>
+{% endfor %}
 {% endfor %}
 {% endfor %}
 {% endblock %}

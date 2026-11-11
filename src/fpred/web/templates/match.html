@@ -3,7 +3,7 @@
 {% block body %}
 <a class="back" href="/">‹ Fixtures</a>
 <h1>{{ p.home }} v {{ p.away }}</h1>
-<p class="sub">{{ day }}{% if time %}, {{ time }}{% endif %}</p>
+<p class="sub">{{ league }} · {{ day }}{% if time %}, {{ time }}{% endif %}</p>
 {% if p.little_data %}
 <p class="note">Little data for {{ p.little_data|join(" and ") }} (fewer than 10 matches stored,
   usually a newly promoted team). These chances are rougher than usual.</p>

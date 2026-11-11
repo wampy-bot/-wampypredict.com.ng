@@ -2,10 +2,12 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
+from fpred.leagues import LEAGUES
 from fpred.sources.base import SourceError
 from fpred.sources.football_data_uk import FIXTURES_URL, FootballDataUK, parse_fixtures_csv
 from fpred.sources.raw_store import RawStore
 
+COLUMNS = ["competition", "match_date", "kickoff_utc", "home_team", "away_team"]
 FIXTURES = (
     "﻿Div,Date,Time,HomeTeam,AwayTeam,Referee,B365H,B365D,B365A\n"
     "E0,14/11/2026,12:30,Arsenal,Chelsea,M Oliver,1.9,3.6,4.2\n"
@@ -43,18 +45,31 @@ def make(tmp_path, payload: bytes = FIXTURES.encode()):
 
 def test_parse_keeps_only_the_asked_division() -> None:
     df = parse_fixtures_csv(FIXTURES.encode(), "E0")
-    assert list(df.columns) == ["match_date", "kickoff_utc", "home_team", "away_team"]
+    assert list(df.columns) == COLUMNS
     assert df.to_dict("records") == [
-        {"match_date": "2026-11-14", "kickoff_utc": "2026-11-14T12:30:00Z",
+        {"competition": "E0", "match_date": "2026-11-14", "kickoff_utc": "2026-11-14T12:30:00Z",
          "home_team": "Arsenal", "away_team": "Chelsea"},
-        {"match_date": "2026-11-15", "kickoff_utc": "2026-11-15T16:30:00Z",
+        {"competition": "E0", "match_date": "2026-11-15", "kickoff_utc": "2026-11-15T16:30:00Z",
          "home_team": "Man United", "away_team": "Nott'm Forest"},
     ]
 
 
+def test_parse_can_keep_several_divisions() -> None:
+    df = parse_fixtures_csv(FIXTURES.encode(), ("D1", "E0", "SP1"))
+    assert list(df["competition"]) == ["E0", "E0", "D1"]
+    assert df.iloc[2].home_team == "Bayern Munich"
+
+
+def test_the_source_covers_the_eight_leagues() -> None:
+    assert FootballDataUK.capabilities.competitions == (
+        "E0", "SP1", "I1", "D1", "F1", "N1", "P1", "E1")
+    assert tuple(LEAGUES) == FootballDataUK.capabilities.competitions
+    assert LEAGUES["SP1"] == "Spain: La Liga"
+
+
 def test_parse_with_no_matches_for_the_division_gives_an_empty_table() -> None:
     df = parse_fixtures_csv(FIXTURES.encode(), "SP1")
-    assert df.empty and list(df.columns) == ["match_date", "kickoff_utc", "home_team", "away_team"]
+    assert df.empty and list(df.columns) == COLUMNS
 
 
 def test_parse_rejects_something_that_is_not_a_fixtures_file() -> None:

@@ -8,11 +8,12 @@ from __future__ import annotations
 import hashlib
 import io
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
 
+from fpred.leagues import LEAGUES
 from fpred.sources.base import (
     CANONICAL_MATCH_COLUMNS,
     INT_COLUMNS,
@@ -31,7 +32,7 @@ UK_TZ = "Europe/London"
 FIXTURES_URL = "https://www.football-data.co.uk/fixtures.csv"
 FIXTURES_NAME = "fixtures.csv"
 FIXTURES_MAX_AGE = timedelta(hours=6)
-FIXTURE_COLUMNS = ("match_date", "kickoff_utc", "home_team", "away_team")
+FIXTURE_COLUMNS = ("competition", "match_date", "kickoff_utc", "home_team", "away_team")
 _FIXTURE_REQUIRED = ("Div", "Date", "HomeTeam", "AwayTeam")
 
 # canonical column -> football-data.co.uk column
@@ -198,8 +199,9 @@ def parse_matches_csv(content: bytes, competition: str, season_start: int) -> pd
     return pd.DataFrame({c: out[c].reset_index(drop=True) for c in CANONICAL_MATCH_COLUMNS})
 
 
-def parse_fixtures_csv(content: bytes, competition: str) -> pd.DataFrame:
-    """Upcoming matches for one division from the site's ``fixtures.csv`` (all divisions)."""
+def parse_fixtures_csv(content: bytes, competitions: str | Iterable[str]) -> pd.DataFrame:
+    """Upcoming matches for one or more divisions from the site's ``fixtures.csv``."""
+    wanted = {competitions} if isinstance(competitions, str) else set(competitions)
     try:
         raw = pd.read_csv(io.StringIO(_decode(content)), dtype=str)
     except (pd.errors.ParserError, pd.errors.EmptyDataError) as exc:
@@ -207,12 +209,13 @@ def parse_fixtures_csv(content: bytes, competition: str) -> pd.DataFrame:
     missing = [c for c in _FIXTURE_REQUIRED if c not in raw.columns]
     if missing:
         raise SourceError(f"not a football-data.co.uk fixtures file (missing columns: {missing})")
-    raw = raw[(raw["Div"].str.strip() == competition) & raw["HomeTeam"].notna()
+    raw = raw[raw["Div"].str.strip().isin(wanted) & raw["HomeTeam"].notna()
               & raw["AwayTeam"].notna()].reset_index(drop=True)
     if raw.empty:
         return pd.DataFrame(columns=list(FIXTURE_COLUMNS))
     dates = _parse_dates(raw["Date"])
     return pd.DataFrame({
+        "competition": raw["Div"].str.strip().astype(object),
         "match_date": dates.dt.strftime("%Y-%m-%d").astype(object),
         "kickoff_utc": _kickoffs_utc(dates, raw["Time"] if "Time" in raw else None),
         "home_team": raw["HomeTeam"].str.strip().astype(object),
@@ -237,7 +240,7 @@ class FootballDataUK:
 
     capabilities = SourceCapabilities(
         name=SOURCE_NAME,
-        competitions=("E0",),
+        competitions=tuple(LEAGUES),
         stats=CANONICAL_MATCH_COLUMNS[CANONICAL_MATCH_COLUMNS.index("home_goals") :],
         needs_key=False,
     )
@@ -290,7 +293,7 @@ class FootballDataUK:
         log.info("downloaded %s (%d bytes)", url, len(content))
         return matches
 
-    def _stored_fixtures(self, competition: str) -> pd.DataFrame | None:
+    def _stored_fixtures(self, competition: str | Iterable[str]) -> pd.DataFrame | None:
         if not self._raw.has(SOURCE_NAME, FIXTURES_NAME):
             return None
         try:
@@ -299,7 +302,7 @@ class FootballDataUK:
             log.warning("stored %s is unreadable (%s)", FIXTURES_NAME, exc)
             return None
 
-    def fetch_fixtures(self, competition: str) -> pd.DataFrame:
+    def fetch_fixtures(self, competition: str | Iterable[str]) -> pd.DataFrame:
         """Upcoming matches. The stored file is reused for 6 hours, then downloaded again.
 
         If the download fails and an older copy is stored, that copy is used (with a warning).

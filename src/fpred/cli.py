@@ -35,22 +35,27 @@ from fpred.sources.http import Fetcher, http_get
 from fpred.sources.raw_store import RawStore
 
 
+_CHOICES = (*FootballDataUK.capabilities.competitions, "ALL")
+
+
+def competitions_for(choice: str) -> list[str]:
+    """``"ALL"`` -> every league the app covers; otherwise just that one."""
+    return list(FootballDataUK.capabilities.competitions) if choice == "ALL" else [choice]
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="fpred", description="Football predictor tools.")
     commands = parser.add_subparsers(dest="command", required=True)
     load = commands.add_parser("load-history", help="download and load past seasons")
-    load.add_argument("--competition", default="E0", type=str.upper,
-                      choices=FootballDataUK.capabilities.competitions,
-                      help="football-data.co.uk code (E0 = Premier League)")
+    load.add_argument("--competition", default="ALL", type=str.upper, choices=_CHOICES,
+                      help="football-data.co.uk code (E0 = Premier League), or all")
     load.add_argument("--seasons", type=int, default=10, help="how many seasons, ending with this one")
     commands.add_parser("status", help="show what is loaded")
     check = commands.add_parser("replay", help="test the goals model on past seasons")
-    check.add_argument("--competition", default="E0", type=str.upper,
-                       choices=FootballDataUK.capabilities.competitions)
+    check.add_argument("--competition", default="E0", type=str.upper, choices=_CHOICES)
     check.add_argument("--seasons", type=int, default=4, help="how many seasons, ending with this one")
     tuning = commands.add_parser("tune", help="choose settings on older seasons, judge on recent ones")
-    tuning.add_argument("--competition", default="E0", type=str.upper,
-                        choices=FootballDataUK.capabilities.competitions)
+    tuning.add_argument("--competition", default="E0", type=str.upper, choices=_CHOICES)
     tuning.add_argument("--test-seasons", type=int, default=4,
                         help="recent seasons used only to judge the result")
     tuning.add_argument("--tuning-seasons", type=int, default=3,
@@ -87,7 +92,8 @@ def _port_in_use(port: int) -> bool:
         return probe.connect_ex(("127.0.0.1", port)) == 0
 
 
-def _serve(paths: Paths, fetcher: Fetcher, server: Server, port: int) -> int:
+def _serve(paths: Paths, fetcher: Fetcher, server: Server, port: int,
+           today: date | None = None) -> int:
     from fpred.web.app import create_app  # imported here so the other commands start fast
 
     if _port_in_use(port):
@@ -105,8 +111,11 @@ def _serve(paths: Paths, fetcher: Fetcher, server: Server, port: int) -> int:
         secret = secrets.token_hex(32)
         print("No FPRED_SECRET in the env file: phones need the PIN again after each restart.")
     source = FootballDataUK(RawStore(paths.raw), fetcher=fetcher)
-    app = create_app(predictor=Predictor(paths.db, paths.goals_settings("E0"), "E0"),
-                     fixtures=lambda: source.fetch_fixtures("E0"), pin=pin, secret=secret)
+    codes = FootballDataUK.capabilities.competitions
+    app = create_app(
+        predictors={c: Predictor(paths.db, paths.goals_settings(c), c) for c in codes},
+        fixtures=lambda: source.fetch_fixtures(codes), pin=pin, secret=secret,
+        today=(lambda: today) if today else date.today)
     address = _lan_address()
     print(f"On this PC:    http://localhost:{port}")
     if address and not address.startswith("127."):
@@ -126,12 +135,12 @@ def _tune(conn: sqlite3.Connection, paths: Paths, competition: str, test_seasons
     try:
         result = tune(conn, competition, tuning_labels, test_labels, datetime.now(timezone.utc))
     except ValueError as exc:
-        print(f"Can't tune: {exc}. Run: uv run fpred load-history")
+        print(f"Can't tune {competition}: {exc}. Run: uv run fpred load-history")
         return 1
     save_settings(result.settings, paths.goals_settings(competition))
     report_path = paths.reports / f"tuning_{competition}.md"
     write_tuning_report(result, report_path)
-    print(f"Chosen prior strength: {result.settings.prior_strength} "
+    print(f"{competition}: chosen prior strength: {result.settings.prior_strength} "
           f"(chosen on {tuning_labels[0]} to {tuning_labels[-1]}; "
           f"judged on {test_labels[0]} to {test_labels[-1]}).")
     print(markdown_table(tuning_table(result)))
@@ -207,14 +216,16 @@ def main(argv: list[str] | None = None, *, paths: Paths | None = None,
         day = today or datetime.now(timezone.utc).date()
         if args.command == "serve":
             conn.close()  # the pages open their own connections
-            return _serve(paths, fetcher or http_get, server or _run_uvicorn, args.port)
+            return _serve(paths, fetcher or http_get, server or _run_uvicorn, args.port, today)
+        codes = competitions_for(getattr(args, "competition", "E0"))
         if args.command == "load-history":
-            return _load_history(conn, paths, args.competition, args.seasons,
-                                 fetcher or http_get, day)
+            return max(_load_history(conn, paths, code, args.seasons, fetcher or http_get, day)
+                       for code in codes)
         if args.command == "replay":
-            return _replay(conn, paths, args.competition, args.seasons, day)
+            return max(_replay(conn, paths, code, args.seasons, day) for code in codes)
         if args.command == "tune":
-            return _tune(conn, paths, args.competition, args.test_seasons, args.tuning_seasons, day)
+            return max(_tune(conn, paths, code, args.test_seasons, args.tuning_seasons, day)
+                       for code in codes)
         return _status(conn)
     finally:
         conn.close()

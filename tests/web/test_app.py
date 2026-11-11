@@ -19,12 +19,15 @@ from tests.synthetic import simulate_league
 TODAY = date(2026, 6, 1)
 EVIL = "<i>Evil & Sons"
 FIXTURES = pd.DataFrame(
-    [("2026-05-31", "2026-05-31T14:00:00Z", "T01", "T02"),   # yesterday: not shown
-     ("2026-06-01", "2026-06-01T19:00:00Z", "T19", "T00"),
-     ("2026-06-06", "2026-06-06T11:30:00Z", "T05", "T06"),
-     ("2026-06-07", None, EVIL, "T03"),                      # day 7, no kickoff time
-     ("2026-06-08", "2026-06-08T14:00:00Z", "T07", "T08")],  # day 8: not shown
-    columns=["match_date", "kickoff_utc", "home_team", "away_team"])
+    [("E0", "2026-05-31", "2026-05-31T14:00:00Z", "T01", "T02"),   # yesterday: not shown
+     ("E0", "2026-06-01", "2026-06-01T19:00:00Z", "T19", "T00"),
+     ("E0", "2026-06-06", "2026-06-06T11:30:00Z", "T05", "T06"),
+     ("E0", "2026-06-07", None, EVIL, "T03"),                      # day 7, no kickoff time
+     ("E0", "2026-06-08", "2026-06-08T14:00:00Z", "T07", "T08"),   # day 8: not shown
+     ("E1", "2026-06-02", "2026-06-02T18:45:00Z", "Leeds", "Hull"),
+     ("SP1", "2026-06-02", "2026-06-02T19:00:00Z", "Sevilla", "Betis"),
+     ("XX9", "2026-06-02", None, "Nowhere", "Noclub")],            # a league the app doesn't cover
+    columns=["competition", "match_date", "kickoff_utc", "home_team", "away_team"])
 
 
 class FakePredictor:
@@ -50,7 +53,9 @@ class Clock:
 
 
 def client_for(predictor=None, fixtures=lambda: FIXTURES, clock=None) -> TestClient:
-    app = create_app(predictor=predictor or FakePredictor(), fixtures=fixtures, pin="4821",
+    one = predictor or FakePredictor()
+    app = create_app(predictors={code: one for code in ("E0", "SP1", "E1")}, fixtures=fixtures,
+                     pin="4821",
                      secret="test-secret", today=lambda: TODAY, tz=ZoneInfo("Africa/Lagos"),
                      clock=clock or Clock())
     return TestClient(app, follow_redirects=False)
@@ -66,7 +71,7 @@ def logged_in(**kwargs) -> TestClient:
 
 def test_pages_need_the_pin() -> None:
     client = client_for()
-    for path in ("/", "/match/T19/T00/2026-06-01"):
+    for path in ("/", "/match/E0/T19/T00/2026-06-01"):
         response = client.get(path)
         assert response.status_code == 303 and response.headers["location"] == "/login"
     assert client.get("/login").status_code == 200
@@ -96,7 +101,7 @@ def test_a_made_up_cookie_is_rejected() -> None:
 
 def test_a_cookie_signed_with_another_secret_is_rejected() -> None:
     cookie = logged_in().cookies.get("fpred_session")
-    other = TestClient(create_app(predictor=FakePredictor(), fixtures=lambda: FIXTURES, pin="4821",
+    other = TestClient(create_app(predictors={"E0": FakePredictor()}, fixtures=lambda: FIXTURES, pin="4821",
                                   secret="another-secret", today=lambda: TODAY),
                        follow_redirects=False)
     other.cookies.set("fpred_session", cookie)
@@ -122,19 +127,35 @@ def test_fixtures_page_shows_the_next_seven_days_grouped_by_date() -> None:
     assert html.index("Monday 1 June") < html.index("T19") < html.index("Saturday 6 June") \
         < html.index("T05") < html.index("Sunday 7 June")
     assert "20:00" in html and "12:30" in html  # kickoffs in the PC's time zone (Lagos, UTC+1)
-    assert 'href="/match/T19/T00/2026-06-01"' in html
+    assert 'href="/match/E0/T19/T00/2026-06-01"' in html
+
+
+def test_fixtures_page_groups_matches_by_league_in_the_app_order() -> None:
+    html = logged_in().get("/").text
+    assert (html.index('id="E0">England: Premier League') < html.index("T19 v T00")
+            < html.index('id="SP1">Spain: La Liga') < html.index("Sevilla v Betis")
+            < html.index('id="E1">England: Championship') < html.index("Leeds v Hull"))
+    assert 'href="/match/SP1/Sevilla/Betis/2026-06-02"' in html
+    assert "Nowhere" not in html
+
+
+def test_match_page_names_the_league_and_needs_a_known_league() -> None:
+    client = logged_in()
+    assert "Spain: La Liga" in client.get("/match/SP1/Sevilla/Betis/2026-06-02").text
+    assert client.get("/match/E0/Sevilla/Betis/2026-06-02").status_code == 404
+    assert client.get("/match/XX9/Nowhere/Noclub/2026-06-02").status_code == 404
 
 
 def test_fixtures_page_says_so_when_there_are_none() -> None:
     html = logged_in(fixtures=lambda: FIXTURES.head(1)).get("/").text
-    assert "No Premier League matches in the next 7 days" in html
+    assert "No matches in the next 7 days" in html
     # the source only lists an old round: say so, so an empty page is not a mystery
     assert "newest match in the fixture list is Sunday 31 May" in html
 
 
 def test_empty_fixture_list_has_no_newest_match_note() -> None:
     html = logged_in(fixtures=lambda: FIXTURES.head(0)).get("/").text
-    assert "No Premier League matches in the next 7 days" in html
+    assert "No matches in the next 7 days" in html
     assert "newest match" not in html
 
 
@@ -153,7 +174,7 @@ def test_pages_are_phone_first_with_light_and_dark() -> None:
 # --- match page --------------------------------------------------------------------------
 
 def test_match_page_shows_chance_fair_odds_label_and_reason() -> None:
-    html = logged_in().get("/match/T19/T00/2026-06-01").text
+    html = logged_in().get("/match/E0/T19/T00/2026-06-01").text
     assert "T19" in html and "T00" in html
     assert "50%" in html and "2.00" in html      # chance and fair odds = 1 / chance
     assert "30%" in html and "3.33" in html
@@ -172,7 +193,7 @@ def test_team_names_are_escaped_on_both_pages() -> None:
 
 def test_no_market_is_ever_shown_as_certain_or_impossible() -> None:
     html = logged_in(predictor=FakePredictor((0.99999, 0.999, 0.000001))).get(
-        "/match/T19/T00/2026-06-01").text
+        "/match/E0/T19/T00/2026-06-01").text
     assert "100%" not in html
     assert not re.search(r"(?<![\d.])0%", html)
     assert "1.00<" not in html
@@ -189,13 +210,13 @@ def test_percent_and_fair_odds_never_claim_certainty() -> None:
 
 def test_a_match_that_is_not_in_the_fixtures_is_not_found() -> None:
     client = logged_in()
-    assert client.get("/match/T19/T99/2026-06-01").status_code == 404
-    assert client.get("/match/T07/T08/2026-06-08").status_code == 404  # outside the 7 days
+    assert client.get("/match/E0/T19/T99/2026-06-01").status_code == 404
+    assert client.get("/match/E0/T07/T08/2026-06-08").status_code == 404  # outside the 7 days
 
 
 def test_too_little_history_gives_a_plain_message() -> None:
     client = logged_in(predictor=FakePredictor(error=ValueError("Run: uv run fpred load-history")))
-    response = client.get("/match/T19/T00/2026-06-01")
+    response = client.get("/match/E0/T19/T00/2026-06-01")
     assert response.status_code == 503 and "load-history" in response.text
 
 
@@ -218,7 +239,7 @@ def real_client(tmp_path_factory) -> TestClient:
 
 
 def test_real_match_page_labels_tested_and_untested_markets(real_client) -> None:
-    html = real_client.get("/match/T19/T00/2026-06-01").text
+    html = real_client.get("/match/E0/T19/T00/2026-06-01").text
     for title in ("Match result", "Goals", "Halves", "Each team to score", "Handicap"):
         assert title in html
     assert BEATS in html                 # 1X2 was tested

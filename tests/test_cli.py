@@ -5,7 +5,7 @@ from datetime import date, datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from fpred.cli import main
+from fpred.cli import competitions_for, main
 from fpred.config import get_paths
 from fpred.db.connection import connect, init_db
 from fpred.db.matches import upsert_matches
@@ -40,6 +40,21 @@ def test_competition_code_is_case_insensitive_and_checked(tmp_path, capsys) -> N
     assert "E0  2026-27" in out and "e0" not in out
     with pytest.raises(SystemExit):
         main(["load-history", "--competition", "XX"], paths=paths, fetcher=fake_fetch)
+
+
+def test_load_history_loads_every_league_by_default(tmp_path, capsys) -> None:
+    paths = get_paths(tmp_path)
+    assert main(["load-history", "--seasons", "1"], paths=paths, fetcher=fake_fetch,
+                today=date(2026, 11, 7)) == 0
+    out = capsys.readouterr().out
+    for code in ("E0", "SP1", "I1", "D1", "F1", "N1", "P1", "E1"):
+        assert f"{code}  2026-27  2 rows" in out
+        assert (paths.raw / "football_data_uk" / f"{code}_2627.csv").is_file()
+
+
+def test_all_means_every_league_and_a_code_means_one() -> None:
+    assert competitions_for("ALL") == ["E0", "SP1", "I1", "D1", "F1", "N1", "P1", "E1"]
+    assert competitions_for("SP1") == ["SP1"]
 
 
 def test_replay_writes_the_report(tmp_path, capsys) -> None:
@@ -81,7 +96,8 @@ def test_tune_writes_settings_and_report(tmp_path, capsys) -> None:
 
 
 FIXTURES_CSV = ("Div,Date,Time,HomeTeam,AwayTeam\n"
-                "E0,10/11/2026,20:00,Arsenal,Chelsea\n")
+                "E0,10/11/2026,20:00,Arsenal,Chelsea\n"
+                "P1,11/11/2026,20:15,Porto,Benfica\n")
 
 
 class FakeServer:
@@ -133,7 +149,9 @@ def test_serve_listens_on_the_home_network_and_prints_the_phone_address(tmp_path
     assert "4821" not in out and "s3cret" not in out  # what is in the env file is never printed
     assert client.post("/login", data={"pin": "0000"}).status_code == 401
     assert client.post("/login", data={"pin": "4821"}).status_code == 303
-    assert "Arsenal v Chelsea" in client.get("/").text
+    page = client.get("/").text
+    assert "Arsenal v Chelsea" in page and "Portugal: Primeira Liga" in page
+    assert "Porto v Benfica" in page
 
 
 def test_serve_without_a_pin_makes_one_for_this_run(tmp_path, capsys, monkeypatch) -> None:

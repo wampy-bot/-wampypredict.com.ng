@@ -10,7 +10,7 @@ import hashlib
 import hmac
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Protocol
@@ -22,6 +22,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from fpred.evaluate.report import BEATS
+from fpred.leagues import LEAGUES
 from fpred.predict import MatchPrediction
 from fpred.sources.base import SourceError
 
@@ -79,10 +80,11 @@ def _local_time(kickoff_utc: str | None, tz: tzinfo | None) -> str:
     return utc.astimezone(tz).strftime("%H:%M")
 
 
-def create_app(*, predictor: PredictsMatches, fixtures: Callable[[], pd.DataFrame], pin: str,
-               secret: str, today: Callable[[], date] = date.today, tz: tzinfo | None = None,
+def create_app(*, predictors: Mapping[str, PredictsMatches],
+               fixtures: Callable[[], pd.DataFrame], pin: str, secret: str, today: Callable[[], date] = date.today, tz: tzinfo | None = None,
                clock: Callable[[], float] = time.monotonic) -> FastAPI:
-    """``fixtures`` returns upcoming matches (``FIXTURE_COLUMNS``); ``tz=None`` = the PC's zone."""
+    """One predictor per league code. ``fixtures`` returns upcoming matches
+    (``FIXTURE_COLUMNS``); ``tz=None`` = the PC's zone."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     env = Environment(loader=FileSystemLoader(_TEMPLATES), autoescape=select_autoescape(["html"]))
     env.filters.update(percent=percent, fair_odds=fair_odds)
@@ -96,6 +98,8 @@ def create_app(*, predictor: PredictsMatches, fixtures: Callable[[], pd.DataFram
         """Fixtures from today to six days ahead in kickoff order, and the list's newest date."""
         first, last = today(), today() + timedelta(days=DAYS_AHEAD - 1)
         table = fixtures()
+        if not table.empty:
+            table = table[table["competition"].isin(list(predictors))]
         newest = None if table.empty else str(table["match_date"].max())
         rows = [r for r in table.to_dict("records")
                 if first.isoformat() <= r["match_date"] <= last.isoformat()]
@@ -143,13 +147,21 @@ def create_app(*, predictor: PredictsMatches, fixtures: Callable[[], pd.DataFram
             return page("message.html", title="Fixtures",
                         message="Couldn't get the fixtures. Check the internet connection on "
                                 "the PC and reload this page.")
-        days: dict[str, list[dict]] = {}
-        for r in rows:
-            days.setdefault(_day_heading(r["match_date"]), []).append(r)
-        return page("index.html", days=days, newest=_day_heading(newest) if newest else None)
+        leagues = []
+        for code in [c for c in LEAGUES if c in predictors] + [c for c in predictors
+                                                               if c not in LEAGUES]:
+            days: dict[str, list[dict]] = {}
+            for r in rows:
+                if r["competition"] == code:
+                    days.setdefault(_day_heading(r["match_date"]), []).append(r)
+            if days:
+                leagues.append({"code": code, "name": LEAGUES.get(code, code), "days": days})
+        return page("index.html", leagues=leagues,
+                    newest=_day_heading(newest) if newest else None)
 
-    @app.get("/match/{home}/{away}/{match_date}")
-    def match(request: Request, home: str, away: str, match_date: str) -> Response:
+    @app.get("/match/{competition}/{home}/{away}/{match_date}")
+    def match(request: Request, competition: str, home: str, away: str,
+              match_date: str) -> Response:
         if not signed_in(request):
             return to_login
         try:
@@ -159,15 +171,17 @@ def create_app(*, predictor: PredictsMatches, fixtures: Callable[[], pd.DataFram
             return page("message.html", 503, title="Match",
                         message="Couldn't get the fixtures. Check the internet connection on "
                                 "the PC and reload this page.")
-        fixture = next((r for r in rows if (r["home_team"], r["away_team"], r["match_date"])
-                        == (home, away, match_date)), None)
+        fixture = next((r for r in rows
+                        if (r["competition"], r["home_team"], r["away_team"], r["match_date"])
+                        == (competition, home, away, match_date)), None)
         if fixture is None:
             return page("message.html", 404, title="Match",
                         message="That match is not in the next 7 days of fixtures.")
         try:
-            prediction = predictor.predict(home, away, today())
+            prediction = predictors[competition].predict(home, away, today())
         except ValueError as exc:
             return page("message.html", 503, title="Match", message=f"No prediction yet: {exc}")
-        return page("match.html", p=prediction, day=_day_heading(match_date), time=fixture["time"])
+        return page("match.html", p=prediction, league=LEAGUES.get(competition, competition),
+                    day=_day_heading(match_date), time=fixture["time"])
 
     return app
