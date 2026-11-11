@@ -264,3 +264,24 @@ def test_real_match_page_for_an_unknown_team_has_a_little_data_note(real_client)
     response = real_client.get(link)
     assert response.status_code == 200
     assert "Little data" in response.text and "Match result" in response.text
+
+
+# --- count cards (step 4) -----------------------------------------------------------------
+
+class CountsPredictor(FakePredictor):
+    def predict(self, home: str, away: str, today: date) -> MatchPrediction:
+        base = super().predict(home, away, today)
+        corners = Card("Corners", (Line("corners_over_8.5", "Over 8.5 corners", 0.74, BEATS),),
+                       ("The model expects about 10.4 corners in this match.",), "counts")
+        woodwork = Card("Woodwork", (), ("No number: the free data does not record it.",), "counts")
+        return MatchPrediction(home, away, (*base.cards, corners, woodwork), (), 1.5, 1.0, True)
+
+
+def test_count_cards_show_their_lines_and_a_card_without_lines_shows_only_its_reason() -> None:
+    html = logged_in(predictor=CountsPredictor()).get("/match/E0/T19/T00/2026-06-01").text
+    assert "Over 8.5 corners" in html and "74%" in html
+    assert 'name="key" value="corners_over_8.5"' in html
+    woodwork = html[html.index("<h3>Woodwork</h3>"):]
+    woodwork = woodwork[:woodwork.index("</section>")]
+    assert "No number" in woodwork and "Add to slip" not in woodwork
+    assert "confidence ladder" in html.lower()

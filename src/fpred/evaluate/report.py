@@ -27,7 +27,7 @@ def _per_match_losses(probs: np.ndarray, outcomes: np.ndarray) -> np.ndarray:
     return -np.log(np.clip(probs[np.arange(len(outcomes)), outcomes], _CLIP, 1.0))
 
 
-def _edge(probs: np.ndarray, outcomes: np.ndarray) -> tuple[float, float, float]:
+def edge_over_guessing(probs: np.ndarray, outcomes: np.ndarray) -> tuple[float, float, float]:
     """(baseline log loss, edge, its standard error).
 
     The baseline always guesses how often each outcome happened. The edge is the average, per
@@ -82,7 +82,7 @@ def _score(name: str, probs: np.ndarray, outcomes: np.ndarray, match_ids: pd.Ser
                               "book_brier_model": np.nan, "book_brier": np.nan}
     if len(outcomes) == 0:
         return row
-    base, edge, edge_se = _edge(probs, outcomes)
+    base, edge, edge_se = edge_over_guessing(probs, outcomes)
     row.update(model_log_loss=log_loss(probs, outcomes), base_log_loss=base, edge=edge,
                edge_se=edge_se, model_brier=brier(probs, outcomes),
                verdict=verdict_from_edge(edge, edge_se))

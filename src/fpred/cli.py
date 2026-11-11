@@ -1,4 +1,5 @@
-"""Command line: ``fpred load-history``, ``status``, ``replay``, ``tune`` and ``serve``.
+"""Command line: ``fpred load-history``, ``status``, ``replay``, ``tune``, ``tune-counts``
+and ``serve``.
 
 This is the only module that prints; everything else logs.
 """
@@ -18,6 +19,7 @@ from fpred.db.connection import connect, init_db
 from fpred.db.matches import season_counts
 from fpred.db.odds import benchmark_odds
 from fpred.db.teams import list_unmatched
+from fpred.evaluate.counts import save_count_settings, tune_counts, write_count_report
 from fpred.evaluate.replay import replay
 from fpred.evaluate.report import (
     build_report,
@@ -60,6 +62,11 @@ def _parser() -> argparse.ArgumentParser:
                         help="recent seasons used only to judge the result")
     tuning.add_argument("--tuning-seasons", type=int, default=3,
                         help="older seasons, just before the test seasons, used to choose settings")
+    counts = commands.add_parser(
+        "tune-counts", help="test corners, cards, shots, saves, fouls and reds on past seasons")
+    counts.add_argument("--competition", default="ALL", type=str.upper, choices=_CHOICES)
+    counts.add_argument("--test-seasons", type=int, default=4)
+    counts.add_argument("--tuning-seasons", type=int, default=3)
     web = commands.add_parser("serve", help="show the predictions as pages for the phone")
     web.add_argument("--port", type=int, default=8000)
     return parser
@@ -113,7 +120,8 @@ def _serve(paths: Paths, fetcher: Fetcher, server: Server, port: int,
     source = FootballDataUK(RawStore(paths.raw), fetcher=fetcher)
     codes = FootballDataUK.capabilities.competitions
     app = create_app(
-        predictors={c: Predictor(paths.db, paths.goals_settings(c), c) for c in codes},
+        predictors={c: Predictor(paths.db, paths.goals_settings(c), c, paths.count_settings(c))
+                    for c in codes},
         fixtures=lambda: source.fetch_fixtures(codes), pin=pin, secret=secret,
         owner_db=paths.owner_db,
         today=(lambda: today) if today else date.today)
@@ -146,6 +154,29 @@ def _tune(conn: sqlite3.Connection, paths: Paths, competition: str, test_seasons
           f"judged on {test_labels[0]} to {test_labels[-1]}).")
     print(markdown_table(tuning_table(result)))
     print(f"Settings: {paths.goals_settings(competition)}")
+    print(f"Full report: {report_path}")
+    return 0
+
+
+def _tune_counts(conn: sqlite3.Connection, paths: Paths, competition: str, test_seasons: int,
+                 tuning_seasons: int, today: date) -> int:
+    labels = [season_label(s) for s in last_n_seasons(today, test_seasons + tuning_seasons)]
+    tuning_labels, test_labels = labels[:tuning_seasons], labels[tuning_seasons:]
+    try:
+        result = tune_counts(conn, competition, tuning_labels, test_labels,
+                             datetime.now(timezone.utc))
+    except ValueError as exc:
+        print(f"Can't test the count markets for {competition}: {exc}. "
+              "Run: uv run fpred load-history")
+        return 1
+    save_count_settings(result.settings, paths.count_settings(competition))
+    report_path = paths.reports / f"counts_{competition}.md"
+    write_count_report(result, report_path)
+    print(f"{competition}: count markets judged on {test_labels[0]} to {test_labels[-1]} "
+          f"(settings chosen on {tuning_labels[0]} to {tuning_labels[-1]}).")
+    for row in result.stats.itertuples():
+        print(f"  {row.stat}: {row.verdict} (edge {row.edge:+.4f} +/- {row.edge_se:.4f}, "
+              f"shrink {result.settings.shrinks[row.stat]:g})")
     print(f"Full report: {report_path}")
     return 0
 
@@ -227,6 +258,9 @@ def main(argv: list[str] | None = None, *, paths: Paths | None = None,
         if args.command == "tune":
             return max(_tune(conn, paths, code, args.test_seasons, args.tuning_seasons, day)
                        for code in codes)
+        if args.command == "tune-counts":
+            return max(_tune_counts(conn, paths, code, args.test_seasons, args.tuning_seasons,
+                                    day) for code in codes)
         return _status(conn)
     finally:
         conn.close()

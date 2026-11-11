@@ -24,6 +24,11 @@
   market here has been tested.</p>
 {% endif %}
 {% for card in p.cards %}
+{% if card.group == "counts" and (loop.first or loop.previtem.group != "counts") %}
+<h2>Corners, cards and shots</h2>
+<p class="sub">Confidence ladder: for each count, the lines the model puts nearest to 60%, 75% and
+  80%, over and under. A higher chance means a safer line at a lower price; none of them is certain.</p>
+{% endif %}
 <section class="card">
   <h3>{{ card.title }}</h3>
   {% if card.title == "Match result" and card.lines|length >= 3 %}

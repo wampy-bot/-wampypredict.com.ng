@@ -18,10 +18,20 @@ import numpy as np
 import pandas as pd
 
 from fpred.db.connection import connect
+from fpred.evaluate.counts import CountSettings, count_verdict, load_count_settings
 from fpred.evaluate.replay import MIN_TRAINING_MATCHES
 from fpred.evaluate.tuning import WINDOW_DAYS, XI, GoalsSettings, load_settings, verdict_for
 from fpred.markets.goals_markets import goal_markets, half_markets, top_scores
 from fpred.models.calibration import apply_calibrations
+from fpred.models.counts import (
+    DEFAULT_SHRINK,
+    STATS,
+    CountModel,
+    fit_counts,
+    ladder,
+    stat_matches,
+    window,
+)
 from fpred.models.goals import (
     PRIOR_STRENGTH,
     GoalsParams,
@@ -53,6 +63,7 @@ class Card:
     title: str
     lines: tuple[Line, ...]
     why: tuple[str, ...]
+    group: str = "goals"    # "counts" for the count markets
 
 
 @dataclass(frozen=True)
@@ -141,6 +152,8 @@ class _DayModel:
     share: float
     settings: GoalsSettings | None
     training: pd.DataFrame
+    counts: dict[str, CountModel]
+    count_settings: CountSettings | None
 
 
 def last_results(matches: pd.DataFrame, team: str, n: int = FORM_GAMES) -> list[str]:
@@ -185,12 +198,63 @@ def _scoring_reason(team: str, stats: VenueStats, where: str) -> str:
     return f"{team} scored in {stats.scored_in} of their last {stats.games} {where} games."
 
 
+_STAT_NOTES: dict[str, str] = {
+    "cards": "Counted as yellows plus reds, a red as one card. Bookmakers count cards in "
+             "different ways, so check their rule.",
+    "saves": "Approximate: saves are taken as shots on target faced minus goals conceded.",
+    "reds": "Red cards are rare and hard to predict; this is close to the league's usual rate.",
+}
+WOODWORK = Card("Woodwork", (), (
+    "No number: none of the free data files record shots that hit the post or bar, so the app "
+    "can't back a chance for this market.",), "counts")
+
+
+def _rate(value: float) -> str:
+    """One decimal, or two for rare things such as red cards."""
+    return f"{value:.2f}" if value < 1 else f"{value:.1f}"
+
+
+def _count_card(model: CountModel, settings: CountSettings | None, home: str,
+                away: str) -> Card:
+    title, unit = STATS[model.stat]
+    dist = model.dist(home, away)
+
+    def line(direction: str, number: float, chance: float, label: str) -> Line:
+        key = f"{model.stat}_{direction}_{number}"
+        return Line(key, label, chance, count_verdict(settings, key))
+
+    if model.stat == "reds":
+        lines = (line("over", 0.5, dist.over(0.5), "A red card in the match: yes"),
+                 line("under", 0.5, dist.under(0.5), "A red card in the match: no"))
+    else:
+        lines = tuple(
+            line(direction, number, chance, f"{direction.capitalize()} {number} {unit}")
+            for direction in ("over", "under")
+            for _, number, chance in ladder(dist, direction))
+    why = []
+    for team in (home, away):
+        seen = model.teams.get(team)
+        if seen is None:
+            why.append(f"No past matches with {unit} stored for {team}; the league average is "
+                       "used.")
+        else:
+            why.append(f"{team}: {_rate(seen.made)} {unit} a game, their opponents "
+                       f"{_rate(seen.allowed)} ({seen.games} league matches in the last 3 years).")
+    if model.stat in _STAT_NOTES:
+        why.append(_STAT_NOTES[model.stat])
+    why.append(f"The model expects about {_rate(dist.mean)} {unit} in this match; the league "
+               f"average is {_rate(model.home_mean + model.away_mean)}.")
+    return Card(title, lines, tuple(why), "counts")
+
+
 class Predictor:
     """Market chances for one match, from a goals model fitted once per day."""
 
-    def __init__(self, db_path: Path, settings_path: Path, competition: str = "E0") -> None:
+    def __init__(self, db_path: Path, settings_path: Path, competition: str = "E0",
+                 count_settings_path: Path | None = None) -> None:
         self._db_path = db_path
         self._settings_path = settings_path
+        self._count_settings_path = count_settings_path
         self._competition = competition
         self._lock = threading.Lock()
         self._day: date | None = None
@@ -206,10 +270,18 @@ class Predictor:
                     f"only {len(training)} {self._competition} matches before {today} "
                     f"(need {MIN_TRAINING_MATCHES}). Run: uv run fpred load-history")
             share = first_half_share(conn, self._competition, today, WINDOW_DAYS)
+            stats = window(stat_matches(conn, self._competition), today, WINDOW_DAYS)
         finally:
             conn.close()
         strength = settings.prior_strength if settings is not None else PRIOR_STRENGTH
-        return _DayModel(fit_goals(training, today, XI, strength), share, settings, training)
+        count_settings = (load_count_settings(self._count_settings_path, self._competition)
+                          if self._count_settings_path is not None else None)
+        shrinks = count_settings.shrinks if count_settings is not None else {}
+        counts = {stat: model for stat in STATS
+                  if (model := fit_counts(stats, stat, shrinks.get(stat, DEFAULT_SHRINK)))
+                  is not None}
+        return _DayModel(fit_goals(training, today, XI, strength), share, settings, training,
+                         counts, count_settings)
 
     def _model_for(self, today: date) -> _DayModel:
         with self._lock:
@@ -281,6 +353,9 @@ class Predictor:
                 ("Even the likeliest exact score is usually only around 10 to 15 in 100.",
                  f"These three scores together cover {sum(c for _, _, c in scores):.0%} of what "
                  "the model expects.")),
+            *(_count_card(count_model, model.count_settings, home, away)
+              for count_model in model.counts.values()),
+            WOODWORK,
         )
         conn = connect(self._db_path)
         try:

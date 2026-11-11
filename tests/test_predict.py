@@ -58,7 +58,7 @@ def test_the_cards_are_the_five_from_the_mockup_plus_scores(paths) -> None:
     prediction = make(paths).predict("T19", "T00", TODAY)
     assert [card.title for card in prediction.cards] == [
         "Match result", "Goals", "Halves", "Each team to score", "Handicap",
-        "Most likely scores"]
+        "Most likely scores", "Woodwork"]
     assert all(card.why for card in prediction.cards)
 
 
@@ -171,7 +171,7 @@ def test_top_three_scores_come_from_the_same_grid_and_are_never_called_tested(pa
     prediction = predictor.predict("T19", "T00", TODAY)
     grid = predictor.grid("T19", "T00", TODAY)
     assert grid.sum() == pytest.approx(1)
-    scores = prediction.cards[-1].lines
+    scores = next(c for c in prediction.cards if c.title == "Most likely scores").lines
     assert len(scores) == 3
     assert [s.chance for s in scores] == sorted((s.chance for s in scores), reverse=True)
     assert scores[0].chance == pytest.approx(grid[:-1, :-1].max())
@@ -180,7 +180,7 @@ def test_top_three_scores_come_from_the_same_grid_and_are_never_called_tested(pa
         assert line.chance == pytest.approx(grid[int(home_goals), int(away_goals)])
         assert line.label == f"T19 {home_goals}-{away_goals} T00"
         assert line.verdict == NOT_YET
-    assert any("exact score" in reason for reason in prediction.cards[-1].why)
+    assert any("exact score" in reason for reason in next(c for c in prediction.cards if c.title == "Most likely scores").why)
 
 
 def test_head_to_head_lists_past_meetings_newest_first(paths, league) -> None:
@@ -216,3 +216,103 @@ def test_head_to_head_shows_at_most_six_meetings() -> None:
 def test_head_to_head_for_teams_that_never_met_is_empty(paths) -> None:
     h2h = make(paths).predict("Promoted FC", "T00", TODAY).h2h
     assert h2h.meetings == () and h2h.few
+
+
+# --- count markets (step 4) ---------------------------------------------------------------
+
+@pytest.fixture
+def stat_paths(tmp_path, league):
+    from tests.synthetic import add_stats
+    paths = get_paths(tmp_path)
+    paths.ensure()
+    conn = connect(paths.db)
+    init_db(conn)
+    upsert_matches(conn, add_stats(league), "football_data_uk",
+                   datetime(2026, 6, 1, tzinfo=timezone.utc))
+    conn.close()
+    return paths
+
+
+def make_counts(paths) -> Predictor:
+    return Predictor(paths.db, paths.goals_settings("E0"), "E0", paths.count_settings("E0"))
+
+
+def card(prediction, title):
+    return next(c for c in prediction.cards if c.title == title)
+
+
+def test_count_cards_follow_the_goal_cards(stat_paths) -> None:
+    titles = [c.title for c in make_counts(stat_paths).predict("T19", "T00", TODAY).cards]
+    assert titles[6:] == ["Corners", "Cards", "Shots", "Shots on target", "Goalkeeper saves",
+                          "Fouls", "Red cards", "Woodwork"]
+
+
+def test_ladder_lines_sit_near_60_75_and_80_and_say_what_they_mean(stat_paths) -> None:
+    corners = card(make_counts(stat_paths).predict("T10", "T09", TODAY), "Corners")
+    overs = [l for l in corners.lines if "_over_" in l.key]
+    unders = [l for l in corners.lines if "_under_" in l.key]
+    assert 1 <= len(overs) <= 3 and 1 <= len(unders) <= 3
+    for line in corners.lines:
+        assert 0.5 <= line.chance <= 0.9
+        number = line.key.rsplit("_", 1)[1]
+        assert line.label == (f"Over {number} corners" if "_over_" in line.key
+                              else f"Under {number} corners")
+        assert line.verdict == NOT_YET            # no count settings saved
+    assert [l.chance for l in overs] == sorted(l.chance for l in overs)
+    assert any(text.startswith("The model expects about") for text in corners.why)
+    assert any("T10" in text for text in corners.why)
+
+
+def test_a_team_that_shoots_a_lot_gets_higher_shot_lines(stat_paths) -> None:
+    predictor = make_counts(stat_paths)
+
+    def top_over(home, away) -> float:
+        shots = card(predictor.predict(home, away, TODAY), "Shots")
+        return max(float(l.key.rsplit("_", 1)[1]) for l in shots.lines if "_over_" in l.key)
+
+    assert top_over("T19", "T18") > top_over("T01", "T00")
+
+
+def test_red_cards_are_a_yes_and_a_no_that_add_up(stat_paths) -> None:
+    reds = card(make_counts(stat_paths).predict("T10", "T09", TODAY), "Red cards")
+    assert [l.key for l in reds.lines] == ["reds_over_0.5", "reds_under_0.5"]
+    assert reds.lines[0].label == "A red card in the match: yes"
+    assert reds.lines[0].chance + reds.lines[1].chance == pytest.approx(1)
+    assert 0.02 < reds.lines[0].chance < 0.4
+
+
+def test_woodwork_has_no_number_and_says_why(stat_paths) -> None:
+    woodwork = card(make_counts(stat_paths).predict("T10", "T09", TODAY), "Woodwork")
+    assert woodwork.lines == ()
+    assert "No number" in woodwork.why[0]
+
+
+def test_count_labels_come_from_the_saved_count_settings(stat_paths) -> None:
+    from fpred.evaluate.counts import CountSettings, count_fingerprint, save_count_settings
+    save_count_settings(CountSettings(
+        competition="E0", shrinks={"corners": 20.0}, verdicts={"corners": BEATS, "cards": NOT_YET},
+        tuning_seasons=["2020-21"], test_seasons=["2023-24"], created_utc="2026-11-11T00:00:00Z",
+        model=count_fingerprint()), stat_paths.count_settings("E0"))
+    prediction = make_counts(stat_paths).predict("T10", "T09", TODAY)
+    assert {l.verdict for l in card(prediction, "Corners").lines} == {BEATS}
+    assert {l.verdict for l in card(prediction, "Cards").lines} == {NOT_YET}
+    assert {l.verdict for l in card(prediction, "Shots").lines} == {NOT_YET}   # not in the file
+
+
+def test_counts_use_only_matches_before_today(stat_paths) -> None:
+    before = card(make_counts(stat_paths).predict("T10", "T09", TODAY), "Corners")
+    conn = connect(stat_paths.db)
+    conn.execute(
+        "INSERT INTO matches (competition, season, match_date, home_team_id, away_team_id, "
+        "home_goals, away_goals, home_corners, away_corners, source, loaded_at_utc) "
+        "SELECT competition, season, ?, home_team_id, away_team_id, 1, 1, 90, 90, source, "
+        "loaded_at_utc FROM matches ORDER BY match_id DESC LIMIT 1", (TODAY.isoformat(),))
+    conn.commit()
+    conn.close()
+    after = card(make_counts(stat_paths).predict("T10", "T09", TODAY), "Corners")
+    assert after == before      # a match played today is not known before today
+
+
+def test_no_count_cards_without_count_data(paths) -> None:
+    titles = [c.title for c in make(paths).predict("T19", "T00", TODAY).cards]
+    assert titles[6:] == ["Woodwork"]

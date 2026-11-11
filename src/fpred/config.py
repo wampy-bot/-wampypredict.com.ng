@@ -40,6 +40,10 @@ class Paths:
         """Tuned goals-model settings for one competition (written by `fpred tune`)."""
         return self.data / f"goals_settings_{competition}.json"
 
+    def count_settings(self, competition: str) -> Path:
+        """Tested labels for the count markets (written by `fpred tune-counts`)."""
+        return self.data / f"count_settings_{competition}.json"
+
     @property
     def reports(self) -> Path:
         return self.root / "reports"

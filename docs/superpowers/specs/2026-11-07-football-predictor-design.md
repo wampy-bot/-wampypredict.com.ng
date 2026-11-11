@@ -298,6 +298,27 @@ Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
    React to keep the step small; `uv run fpred serve`.
 4. Count markets added to the page: corners, total cards, total shots, shots on target, saves,
    fouls, red cards, woodwork, with the 60/75/80% confidence ladder.
+   **Built** 2026-11-11 for all eight leagues, with three departures from 9.1 **(design call)**:
+   - Model: each team's "for" and "against" ratio to the league average at that venue, held
+     back towards 1 by a shrink value, with a negative binomial spread measured on the same
+     matches (`src/fpred/models/counts.py`). Each rung of the ladder is the half-line whose
+     chance is nearest to 60%, 75% or 80%, over and under; a rung with no line within 10 points
+     is left out. Red cards are one yes/no line.
+   - No referee adjustment: six of the eight leagues have no referee names in the free files,
+     and the fixture list rarely names the referee before kickoff.
+   - Woodwork shows no number: no downloaded file records it, and section 8.2 says the app never
+     shows a number it cannot back. The StatsBomb route in 9.1 is not built.
+   Tested with `uv run fpred tune-counts`: shrink chosen on 2020-21..2022-23, then one test per
+   statistic and league on 2023-24..2026-27 (the chance given to the total that happened,
+   against always guessing how often each total happened), all lines of a statistic sharing the
+   label. Judging each line on its own was tried first and dropped: a few lines passed by luck.
+   Result: "tested: beats guessing" only for fouls in Spain, France and the Netherlands, and
+   shots and shots on target in Spain. Every other count market in every league, including all
+   corners, cards, saves and red cards, says "not reliable yet". There are no bookmaker odds for
+   these markets in the free data, so nothing here is compared with a bookmaker. See
+   `reports/counts_<code>.md`.
+   On the slip, two lines on the same count in one match are priced exactly; a count line with
+   anything else in the same match is multiplied and marked approximate (10.2).
 5. Slip builder, daily job and frozen predictions.
 6. Report card, Forebet entry, "disagree" flags. This must be ready before the one-month test starts.
 7. The other 21 tier-1 divisions.

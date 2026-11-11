@@ -15,6 +15,7 @@ import numpy as np
 
 from fpred.evaluate.report import NOT_YET
 from fpred.markets.goals_markets import market_mask
+from fpred.models.counts import STATS
 
 LEVELS: tuple[int, ...] = (0, 60, 75, 80)  # minimum chance per selection, in percent (0 = off)
 SIDES: tuple[str, ...] = ("all", "home", "away")
@@ -101,6 +102,18 @@ def side_of(key: str) -> str | None:
     return None
 
 
+def count_line(key: str) -> tuple[str, str, float] | None:
+    """(statistic, "over" or "under", line) for a count-market key such as ``corners_over_8.5``."""
+    stat, _, rest = key.partition("_")
+    direction, _, number = rest.partition("_")
+    if stat not in STATS or direction not in ("over", "under"):
+        return None
+    try:
+        return stat, direction, float(number)
+    except ValueError:
+        return None
+
+
 def _failed_filters(pick: Pick, filters: Filters) -> list[str]:
     reasons = []
     chance = pick.chance or 0.0
@@ -152,9 +165,10 @@ def sort_slip(picks: Iterable[Pick], filters: Filters) -> Slip:
 def slip_total(picks: Iterable[Pick], grid_for: Callable[[Pick], np.ndarray]) -> SlipTotal:
     """The chance that every pick wins.
 
-    Different matches are multiplied (treated as independent). Goal-market picks in one match are
-    priced together from that match's score grid, so linked outcomes are right. Other same-match
-    picks (half markets) are multiplied in, which is only approximate.
+    Different matches are multiplied (treated as independent). Inside one match:
+    - goal-market picks are priced together from that match's score grid;
+    - lines on the same count (say two corner lines) are priced exactly from their own chances;
+    - everything else is multiplied in, which is only approximate, and the slip says so.
     """
     by_match: dict[tuple[str, str, str, str], list[Pick]] = {}
     for pick in picks:
@@ -167,21 +181,39 @@ def slip_total(picks: Iterable[Pick], grid_for: Callable[[Pick], np.ndarray]) ->
             chance *= group[0].chance or 0.0
             continue
         grid = grid_for(group[0])
-        together = np.ones(grid.shape, dtype=bool)
-        on_grid = 0
+        on_grid: list[Pick] = []
+        by_stat: dict[str, list[tuple[str, float, float]]] = {}
+        factors = 0
         for pick in group:
-            mask = market_mask(pick.key, grid.shape)
-            if mask is None:
-                chance *= pick.chance or 0.0
-                approximate = True
+            counted = count_line(pick.key)
+            if counted is not None:
+                stat, direction, line = counted
+                by_stat.setdefault(stat, []).append((direction, line, pick.chance or 0.0))
+            elif market_mask(pick.key, grid.shape) is not None:
+                on_grid.append(pick)
             else:
-                together &= mask
-                on_grid += 1
-        if on_grid == 1:  # a lone goal-market pick keeps its own (possibly calibrated) chance
-            chance *= next(p.chance or 0.0 for p in group
-                           if market_mask(p.key, grid.shape) is not None)
-        elif on_grid > 1:
+                chance *= pick.chance or 0.0
+                factors += 1
+        if len(on_grid) == 1:  # a lone goal-market pick keeps its own (possibly calibrated) chance
+            chance *= on_grid[0].chance or 0.0
+        elif on_grid:
+            together = np.ones(grid.shape, dtype=bool)
+            for pick in on_grid:
+                together &= market_mask(pick.key, grid.shape)
             joint = float(grid[together].sum())
             impossible = impossible or joint == 0.0
             chance *= joint
+        factors += bool(on_grid)
+        for lines in by_stat.values():
+            overs = [(line, c) for direction, line, c in lines if direction == "over"]
+            unders = [(line, c) for direction, line, c in lines if direction == "under"]
+            joint = min(c for _, c in overs) if overs else 1.0
+            if unders:
+                lowest_under = min(c for _, c in unders)
+                joint = lowest_under if not overs else max(0.0, joint + lowest_under - 1)
+                if overs and max(line for line, _ in overs) >= min(line for line, _ in unders):
+                    joint, impossible = 0.0, True
+            chance *= joint
+            factors += 1
+        approximate = approximate or factors > 1
     return SlipTotal(chance, approximate, impossible, matches=len(by_match))

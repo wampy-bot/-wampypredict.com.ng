@@ -60,3 +60,25 @@ def simulate_league(
         df[column] = df[column].astype("Int64")
     df[["home_xg", "away_xg"]] = df[["home_xg", "away_xg"]].astype(float)
     return df, attack, defence
+
+
+def add_stats(df: pd.DataFrame, seed: int = 11) -> pd.DataFrame:
+    """Fill the count columns. Shots, shots on target and corners depend on the team (T19 makes
+    the most); fouls, yellows and reds are the same for everyone, so no model can beat guessing."""
+    rng = np.random.default_rng(seed)
+    out = df.copy()
+    names = sorted(set(out["home_team"]) | set(out["away_team"]))
+    level = dict(zip(names, np.linspace(0.6, 1.4, len(names)).tolist()))
+    for side, base in (("home", 1.1), ("away", 0.9)):
+        strength = out[f"{side}_team"].map(level).to_numpy()
+        shots = rng.poisson(12 * base * strength)
+        on_target = np.maximum(rng.binomial(shots, 0.35), out[f"{side}_goals"].to_numpy(dtype=int))
+        out[f"{side}_shots"] = np.maximum(shots, on_target)
+        out[f"{side}_sot"] = on_target
+        out[f"{side}_corners"] = rng.poisson(5 * base * strength)
+        out[f"{side}_fouls"] = rng.poisson(11, len(out))
+        out[f"{side}_yellows"] = rng.poisson(1.8, len(out))
+        out[f"{side}_reds"] = rng.poisson(0.06, len(out))
+    for column in INT_COLUMNS:
+        out[column] = out[column].astype("Int64")
+    return out

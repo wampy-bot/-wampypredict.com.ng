@@ -12,6 +12,8 @@ Personal app that turns free football data into honest match probabilities. Desi
   one), then `uv run fpred status`
 - Check the model: `uv run fpred replay`; tune it: `uv run fpred tune` (one league, default E0;
   `--competition all` tunes every league and takes a long time)
+- Test the count markets (corners, cards, shots, saves, fouls, reds): `uv run fpred tune-counts`
+  (all leagues, about 12 minutes; writes `data/count_settings_<code>.json`).
 - Leagues and their page names live in `src/fpred/leagues.py`.
 - Phone pages: `uv run fpred serve` (prints the address for the phone; `--port 8010` if 8000 is taken).
   PIN and cookie secret: `FPRED_PIN` and `FPRED_SECRET` in `.env`; without a PIN it makes one per run.
@@ -40,5 +42,8 @@ Personal app that turns free football data into honest match probabilities. Desi
   commit it.
 - `data/owner.db` holds the owner's favourites, slip and filters. It is not rebuildable from
   `data/raw/`, so never delete it when rebuilding `data/football.db`.
+- Count markets get one verdict per statistic and league (`judge_stats` in
+  `src/fpred/evaluate/counts.py`), never one per line; bump `COUNT_MODEL_VERSION` there whenever
+  `src/fpred/models/counts.py` changes. Woodwork has no data, so it shows no number.
 - A pinned slip line ("banker") only means the owner kept it; never describe it as safe.
 - `graphify-out/` is a generated knowledge graph of this project; don't edit it by hand.

@@ -135,3 +135,35 @@ def test_a_half_market_with_a_goal_market_in_the_same_match_is_multiplied_and_ap
 
 def test_an_empty_slip_has_no_chance_to_show() -> None:
     assert slip_total([], lambda p: grid()).chance is None
+
+
+# --- count markets on the slip (step 4) ---------------------------------------------------
+
+def test_two_lines_on_the_same_count_in_one_match_are_priced_exactly() -> None:
+    between = slip_total([pick("corners_over_8.5", 0.8, item_id=1),
+                          pick("corners_under_12.5", 0.7, item_id=2)], lambda p: grid())
+    assert between.chance == pytest.approx(0.5)       # over 8.5 and under 12.5 = 9 to 12
+    assert not between.approximate and not between.impossible
+    both_over = slip_total([pick("corners_over_8.5", 0.8, item_id=1),
+                            pick("corners_over_10.5", 0.55, item_id=2)], lambda p: grid())
+    assert both_over.chance == pytest.approx(0.55)    # the higher line decides
+
+
+def test_count_lines_that_cannot_both_win_make_the_slip_impossible() -> None:
+    total = slip_total([pick("corners_over_10.5", 0.45, item_id=1),
+                        pick("corners_under_10.5", 0.55, item_id=2)], lambda p: grid())
+    assert total.impossible and total.chance == 0
+
+
+def test_different_counts_or_a_count_with_goals_are_multiplied_and_approximate() -> None:
+    mixed = slip_total([pick("corners_over_8.5", 0.8, item_id=1),
+                        pick("cards_over_3.5", 0.6, item_id=2)], lambda p: grid())
+    assert mixed.chance == pytest.approx(0.48) and mixed.approximate
+    with_goals = slip_total([pick("home", 0.45, item_id=1),
+                             pick("shots_under_27.5", 0.6, item_id=2)], lambda p: grid())
+    assert with_goals.chance == pytest.approx(0.27) and with_goals.approximate
+
+
+def test_count_lines_have_no_home_or_away_side() -> None:
+    for key in ("corners_over_8.5", "sot_under_9.5", "reds_over_0.5", "saves_over_5.5"):
+        assert side_of(key) is None, key

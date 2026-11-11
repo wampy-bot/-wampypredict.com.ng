@@ -95,6 +95,27 @@ def test_tune_writes_settings_and_report(tmp_path, capsys) -> None:
     assert "prior strength" in capsys.readouterr().out
 
 
+def test_tune_counts_writes_labels_and_report(tmp_path, capsys) -> None:
+    from tests.synthetic import add_stats
+    paths = get_paths(tmp_path)
+    paths.ensure()
+    conn = connect(paths.db); init_db(conn)
+    upsert_matches(conn, add_stats(simulate_league(seasons=5, start_year=2022)[0]),
+                   "football_data_uk", datetime(2026, 11, 9, tzinfo=timezone.utc))
+    conn.close()
+    assert main(["tune-counts", "--competition", "E0", "--test-seasons", "1", "--tuning-seasons", "2"],
+                paths=paths, today=date(2026, 11, 9)) == 0
+    assert paths.count_settings("E0").is_file()
+    assert (tmp_path / "reports" / "counts_E0.md").is_file()
+    out = capsys.readouterr().out
+    assert "corners" in out and "shots: tested: beats guessing" in out
+
+
+def test_tune_counts_without_data_says_what_to_run(tmp_path, capsys) -> None:
+    assert main(["tune-counts"], paths=get_paths(tmp_path), today=date(2026, 11, 9)) == 1
+    assert "load-history" in capsys.readouterr().out
+
+
 FIXTURES_CSV = ("Div,Date,Time,HomeTeam,AwayTeam\n"
                 "E0,10/11/2026,20:00,Arsenal,Chelsea\n"
                 "P1,11/11/2026,20:15,Porto,Benfica\n")
