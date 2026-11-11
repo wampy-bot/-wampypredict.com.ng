@@ -33,6 +33,7 @@ from fpred.evaluate.tuning import save_settings, tune
 from fpred.logging_setup import setup_logging
 from fpred.pipeline import last_n_seasons, load_history
 from fpred.predict import Predictor
+from fpred.settle import results_between
 from fpred.sources.football_data_uk import FootballDataUK, season_label
 from fpred.sources.http import Fetcher, http_get
 from fpred.sources.raw_store import RawStore
@@ -102,6 +103,14 @@ def _port_in_use(port: int) -> bool:
         return probe.connect_ex(("127.0.0.1", port)) == 0
 
 
+def _stored_results(paths: Paths, first: str, last: str) -> dict:
+    conn = connect(paths.db)
+    try:
+        return results_between(conn, first, last)
+    finally:
+        conn.close()
+
+
 def _serve(paths: Paths, fetcher: Fetcher, server: Server, port: int,
            today: date | None = None) -> int:
     from fpred.web.app import create_app  # imported here so the other commands start fast
@@ -126,7 +135,7 @@ def _serve(paths: Paths, fetcher: Fetcher, server: Server, port: int,
         predictors={c: Predictor(paths.db, paths.goals_settings(c), c, paths.count_settings(c))
                     for c in codes},
         fixtures=lambda: source.fetch_fixtures(codes), pin=pin, secret=secret,
-        owner_db=paths.owner_db,
+        owner_db=paths.owner_db, results=lambda first, last: _stored_results(paths, first, last),
         today=(lambda: today) if today else date.today)
     address = _lan_address()
     print(f"On this PC:    http://localhost:{port}")

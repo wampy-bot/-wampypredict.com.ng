@@ -341,6 +341,21 @@ Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
    - The page refits its models when the football database file changes, so it never lags the
      daily job by a day.
 6. Report card, Forebet entry, "disagree" flags. This must be ready before the one-month test starts.
+   **Built** 2026-11-11. The Report page (`/report`) is worked out fresh each time from the
+   frozen predictions, what the owner typed and the stored results (`src/fpred/report_card.py`):
+   - Calibration per market card, in 10-point bands: lines, average chance said, share that came
+     true. Under 30 settled lines it says "too few to judge".
+   - Forebet: on a match page, before kickoff, the owner types Forebet's 1X2 pick and, if they
+     like, its three percentages. The card compares how often the model's likeliest result and
+     Forebet's pick happened on the same played matches, and the Brier score where the
+     percentages were typed. Only 1X2 is compared **(design call)**.
+   - "I disagree": a button on every line of the match page, before kickoff. The owner is right
+     when the model leaned one way (50% or more = yes) and the result went the other.
+   - Pretend profit and loss: 1 unit on each typed-odds line that was flagged as value, using
+     the odds and the chance at the time they were typed.
+   Nothing can be entered after kickoff, so no part of the card can be filled in with hindsight.
+   The data-status screen (10.1, screen 5) is not built; the Report page shows only when the
+   daily update last ran.
 7. The other 21 tier-1 divisions.
    **Part built** 2026-11-11 **(owner chose these seven)**: Spain SP1, Italy I1, Germany D1, France
    F1, Netherlands N1, Portugal P1 and the Championship E1, 10 seasons each, each league tuned on

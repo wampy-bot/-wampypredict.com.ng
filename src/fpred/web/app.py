@@ -30,6 +30,8 @@ from fpred.db import owner as store
 from fpred.evaluate.report import BEATS, NOT_YET
 from fpred.leagues import LEAGUES
 from fpred.predict import Line, MatchPrediction
+from fpred.report_card import calibration, disagree_score, pretend_profit, versus_forebet
+from fpred.settle import MatchKey, Result
 from fpred.slip import LEVELS, Filters, Pick, parse_odds, slip_total, sort_slip
 from fpred.sources.base import SourceError
 from fpred.timing import kicked_off as _kicked_off
@@ -114,13 +116,33 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _no_results(first: str, last: str) -> dict[MatchKey, Result]:
+    return {}
+
+
+def forebet_chances(home: str, draw: str, away: str) -> tuple[float, float, float] | None:
+    """Three typed percentages as chances, or None unless all three are numbers from 0 to 100
+    that add up to something."""
+    try:
+        values = tuple(float(text.strip().rstrip("%")) for text in (home, draw, away))
+    except ValueError:
+        return None
+    if any(not 0 <= v <= 100 for v in values) or sum(values) <= 0:
+        return None
+    return tuple(v / 100 for v in values)  # type: ignore[return-value]
+
+
 def create_app(*, predictors: Mapping[str, PredictsMatches],
                fixtures: Callable[[], pd.DataFrame], pin: str, secret: str, owner_db: Path,
                today: Callable[[], date] = date.today, tz: tzinfo | None = None,
                clock: Callable[[], float] = time.monotonic,
-               now: Callable[[], datetime] = _utc_now) -> FastAPI:
+               now: Callable[[], datetime] = _utc_now,
+               results: Callable[[str, str], Mapping[MatchKey, Result]] = _no_results
+               ) -> FastAPI:
     """One predictor per league code. ``fixtures`` returns upcoming matches
-    (``FIXTURE_COLUMNS``); ``owner_db`` holds favourites and the slip; ``tz=None`` = the PC's zone.
+    (``FIXTURE_COLUMNS``); ``owner_db`` holds favourites, the slip, frozen predictions and what
+    the owner typed; ``results(first, last)`` gives the stored results between two dates;
+    ``tz=None`` = the PC's zone.
     """
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     env = Environment(loader=FileSystemLoader(_TEMPLATES), autoescape=select_autoescape(["html"]))
@@ -268,10 +290,16 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
             on_slip = {r["key"] for r in store.picks(conn)
                        if (r["competition"], r["home"], r["away"], r["match_date"])
                        == (competition, home, away, match_date)}
+            this = (competition, match_date, home, away)
+            disagreed = {r["key"] for r in store.disagrees(conn)
+                         if (r["competition"], r["match_date"], r["home"], r["away"]) == this}
+            forebet = next((r for r in store.forebets(conn)
+                            if (r["competition"], r["match_date"], r["home"], r["away"]) == this),
+                           None)
         return page("match.html", p=prediction, league=fixture["league"], m=fixture,
                     day=_day_heading(match_date), time=fixture["time"], starred=starred,
                     on_slip=on_slip, here=_match_path(competition, home, away, match_date),
-                    started=started)
+                    started=started, disagreed=disagreed, forebet=forebet)
 
     # --- slip ----------------------------------------------------------------------------
 
@@ -407,5 +435,92 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         return await change(request, lambda conn, form: store.save_filters(conn, Filters.clean(
             form.get("level", ""), form.get("odds_min", ""), form.get("odds_max", ""),
             form.get("side", ""))))
+
+    # --- report card, Forebet, "I disagree" ----------------------------------------------
+
+    _NOT_OPEN = ("That match is not open: it is not in the next 7 days of fixtures, or it has "
+                 "kicked off.")
+
+    def open_fixture(form: dict[str, str]) -> dict | None:
+        """The fixture a form is about, if it is in this week's list and has not kicked off."""
+        competition, home, away, match_date = (form.get(name, "") for name in (
+            "competition", "home", "away", "date"))
+        try:
+            rows, _ = week()
+        except SourceError:
+            return None
+        fixture = find_fixture(rows, competition, home, away, match_date)
+        if fixture is None or _kicked_off(match_date, fixture["kickoff_utc"], now(), today()):
+            return None
+        return fixture
+
+    def back_to(form: dict[str, str], fixture: dict) -> RedirectResponse:
+        return go(_local_path(form.get("next"), _match_path(
+            fixture["competition"], fixture["home_team"], fixture["away_team"],
+            fixture["match_date"])))
+
+    @app.post("/disagree")
+    async def disagree(request: Request) -> Response:
+        if not signed_in(request):
+            return go("/login")
+        form = await form_of(request)
+        fixture = open_fixture(form)
+        if fixture is None:
+            return message(404, "I disagree", _NOT_OPEN)
+        code, home, away = fixture["competition"], fixture["home_team"], fixture["away_team"]
+        try:
+            line = line_of(predictors[code].predict(home, away, today()), form.get("key", ""))
+        except ValueError as exc:
+            return message(503, "I disagree", f"No prediction yet: {exc}")
+        if line is None:
+            return message(404, "I disagree", "That line is not on the match page.")
+        with owner() as conn:
+            store.set_disagree(conn, code, fixture["match_date"], home, away,
+                               fixture["kickoff_utc"], line.key, line.label, line.chance,
+                               form.get("on") == "1", now())
+        return back_to(form, fixture)
+
+    @app.post("/forebet")
+    async def forebet_entry(request: Request) -> Response:
+        if not signed_in(request):
+            return go("/login")
+        form = await form_of(request)
+        fixture = open_fixture(form)
+        if fixture is None:
+            return message(404, "Forebet", _NOT_OPEN)
+        match = (fixture["competition"], fixture["match_date"], fixture["home_team"],
+                 fixture["away_team"])
+        pick = form.get("pick", "").strip().upper()
+        with owner() as conn:
+            if pick in ("1", "X", "2"):
+                store.save_forebet(conn, *match, fixture["kickoff_utc"], pick, forebet_chances(
+                    form.get("p_home", ""), form.get("p_draw", ""), form.get("p_away", "")),
+                    now())
+            elif not pick:
+                store.delete_forebet(conn, *match)
+        return back_to(form, fixture)
+
+    @app.get("/report")
+    def report(request: Request) -> Response:
+        if not signed_in(request):
+            return go("/login")
+        with owner() as conn:
+            frozen_rows = store.frozen(conn)
+            forebet_rows, flags = store.forebets(conn), store.disagrees(conn)
+            typed_rows = store.typed_odds(conn)
+            last_run = store.get_setting(conn, "daily_last_run")
+        dates = [r["match_date"] for group in (frozen_rows, forebet_rows, flags, typed_rows)
+                 for r in group]
+        found = results(min(dates), max(dates)) if dates else {}
+        frozen_matches = {(r["competition"], r["match_date"], r["home"], r["away"])
+                          for r in frozen_rows}
+        last = _parse_utc(last_run)
+        return page(
+            "report.html", markets=calibration(frozen_rows, found),
+            versus=versus_forebet(frozen_rows, forebet_rows, found),
+            calls=disagree_score(flags, found), profit=pretend_profit(typed_rows, found),
+            frozen_matches=len(frozen_matches),
+            waiting=sum(1 for m in frozen_matches if m not in found),
+            last_run=last.astimezone(tz).strftime("%A %d %B, %H:%M") if last else None)
 
     return app

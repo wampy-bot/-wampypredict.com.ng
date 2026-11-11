@@ -5,7 +5,7 @@ Personal app that turns free football data into honest match probabilities. Desi
 
 ## Commands (Windows, run from the project root)
 - Install: `uv sync`
-- All tests: `uv run pytest` (about 4 minutes; internet tests are skipped)
+- All tests: `uv run pytest` (about 15 minutes; internet tests are skipped)
 - One test file: `uv run pytest tests/models/test_goals.py -q`
 - Internet tests: `uv run pytest -m network`
 - Load data: `uv run fpred load-history --seasons 10` (all eight leagues; `--competition E0` for
@@ -16,6 +16,8 @@ Personal app that turns free football data into honest match probabilities. Desi
   (all leagues, about 12 minutes; writes `data/count_settings_<code>.json`).
 - Daily job: `uv run fpred daily` (refresh results, freeze the next 7 days, count settled).
   Task Scheduler setup: `scripts/install-daily-task.ps1`.
+- Report card for the one-month test: the Report page (`/report`), built by
+  `src/fpred/report_card.py` from frozen predictions and stored results; nothing is saved.
 - Leagues and their page names live in `src/fpred/leagues.py`.
 - Phone pages: `uv run fpred serve` (prints the address for the phone; `--port 8010` if 8000 is taken).
   PIN and cookie secret: `FPRED_PIN` and `FPRED_SECRET` in `.env`; without a PIN it makes one per run.
@@ -50,5 +52,8 @@ Personal app that turns free football data into honest match probabilities. Desi
 - Count markets get one verdict per statistic and league (`judge_stats` in
   `src/fpred/evaluate/counts.py`), never one per line; bump `COUNT_MODEL_VERSION` there whenever
   `src/fpred/models/counts.py` changes. Woodwork has no data, so it shows no number.
+- Forebet picks, "I disagree" flags and typed odds are accepted only before kickoff
+  (`open_fixture` in `src/fpred/web/app.py`); keep it that way or the report card can be gamed.
+- Page tests assert that "100%" and "sure" never appear in the HTML, CSS included.
 - A pinned slip line ("banker") only means the owner kept it; never describe it as safe.
 - `graphify-out/` is a generated knowledge graph of this project; don't edit it by hand.

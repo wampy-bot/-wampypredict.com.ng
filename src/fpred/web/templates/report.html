@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Report card{% endblock %}
+{% macro match_name(m) %}{{ m[2] }} v {{ m[3] }}{% endmacro %}
+{% block body %}
+<h1>Report card</h1>
+<p class="sub">How the app's frozen predictions have done against real results. Only the last
+  copy made before each kickoff is scored, and it is never edited afterwards.</p>
+<p class="sub">{% if last_run %}Last daily update: {{ last_run }}.{% else %}The daily update has
+  not run yet. Run <code>uv run fpred daily</code> on the PC once a day.{% endif %}</p>
+
+{% if not markets %}
+<section class="card">
+  <h3>Nothing has been settled yet</h3>
+  {% if frozen_matches %}
+  <p class="sub">{{ waiting }} {{ "match" if waiting == 1 else "matches" }} frozen and waiting for {{ "its result" if waiting == 1 else "their results" }}.
+    Results arrive with the daily update, usually the day after a match.</p>
+  {% else %}
+  <p class="sub">No prediction has been frozen so far. Predictions are frozen when the daily
+    update runs (<code>uv run fpred daily</code>) and whenever you open a match page before
+    kickoff.</p>
+  {% endif %}
+</section>
+{% else %}
+<h2>Did the chances come true?</h2>
+<p class="sub">Lines the app rated around 60% should come true about 60% of the time, and so on.
+  {{ frozen_matches - waiting }} {{ "match" if frozen_matches - waiting == 1 else "matches" }} settled, {{ waiting }} waiting.</p>
+{% for market in markets %}
+<section class="card">
+  <h3>{{ market.market }}</h3>
+  <p><span class="badge{% if market.verdict == BEATS %} ok{% endif %}">{{ market.verdict }}</span></p>
+  <table class="cal">
+    <tr><th>App said</th><th>Lines</th><th>Average said</th><th>Came true</th></tr>
+    {% for b in market.buckets %}
+    <tr><td>{{ b.label }}</td><td>{{ b.lines }}</td><td>{{ (b.said * 100)|round|int }}%</td>
+      <td>{{ (b.happened * 100)|round|int }}% ({{ b.won }} of {{ b.lines }})</td></tr>
+    {% endfor %}
+  </table>
+  {% if market.few %}<p class="sub">Too few lines to judge yet ({{ market.settled }}; wait for at least 30).</p>{% endif %}
+</section>
+{% endfor %}
+{% endif %}
+
+<h2>This app and Forebet</h2>
+<section class="card">
+  {% if versus.matches %}
+  <div class="line first"><span class="what">Model right: {{ versus.model_hits }} of {{ versus.matches }}</span>
+    <span class="odds">its likeliest result happened</span></div>
+  <div class="line"><span class="what">Forebet right: {{ versus.forebet_hits }} of {{ versus.matches }}</span>
+    <span class="odds">the pick you typed happened</span></div>
+  {% if versus.with_chances %}
+  <p class="sub">On the {{ versus.with_chances }} with Forebet's three chances typed, the average
+    error score (Brier, lower is better) is {{ "%.3f"|format(versus.model_brier) }} for the model
+    and {{ "%.3f"|format(versus.forebet_brier) }} for Forebet.</p>
+  {% endif %}
+  {% if versus.few %}<p class="sub">Too few matches to say who is better ({{ versus.matches }}; wait for at least 30).</p>{% endif %}
+  {% else %}
+  <p class="sub">No played match has both a frozen prediction and a Forebet pick yet. Type
+    Forebet's pick on a match page before kickoff.</p>
+  {% endif %}
+  {% if versus.waiting or versus.no_prediction %}
+  <p class="sub">{{ versus.waiting }} waiting for a result{% if versus.no_prediction %}; {{ versus.no_prediction }} left out because no prediction was frozen before kickoff{% endif %}.</p>
+  {% endif %}
+</section>
+
+<h2>Your "I disagree" calls</h2>
+<section class="card">
+  {% if not calls.calls %}
+  <p class="sub">None yet. Tap "I disagree" next to a line on a match page when you think the
+    app is on the wrong side of it.</p>
+  {% else %}
+  <p class="what">You were right {{ calls.owner_right }} of {{ calls.settled }}{% if calls.settled %}; the model was right {{ calls.model_right }}{% endif %}.</p>
+  <p class="sub">{{ calls.waiting }} waiting. You are right when the app leaned one way (50% or
+    more means yes) and the result went the other.</p>
+  {% for c in calls.calls %}
+  <div class="meeting"><span>{{ match_name(c.match) }}: {{ c.label }} ({{ c.chance|percent }})</span>
+    <span class="when">{{ "waiting" if c.owner_right is none else ("you were right" if c.owner_right else "model was right") }}</span></div>
+  {% endfor %}
+  {% endif %}
+</section>
+
+<h2>Pretend profit and loss</h2>
+<section class="card">
+  <p class="sub">No real money. One pretend unit on every line the app flagged as value, at the
+    odds you typed.</p>
+  {% if not profit.picks %}
+  <p class="sub">No line has been flagged as value yet{% if profit.typed %} ({{ profit.typed }} with typed odds, none flagged){% endif %}.
+    Type bookmaker odds on the slip to check for value.</p>
+  {% else %}
+  <p class="what">{{ "%+.2f"|format(profit.profit) }} units from {{ profit.bets }} pretend {{ "bet" if profit.bets == 1 else "bets" }} ({{ profit.won }} won).</p>
+  <p class="sub">{{ profit.waiting }} waiting; {{ profit.not_flagged }} more had typed odds but no
+    value flag. {% if profit.bets < 30 %}Too few bets to mean anything yet: a handful can
+    easily be luck either way.{% endif %}</p>
+  {% for b in profit.picks %}
+  <div class="meeting"><span>{{ match_name(b.match) }}: {{ b.label }} at {{ "%.2f"|format(b.odds) }}</span>
+    <span class="when">{{ "waiting" if b.profit is none else "%+.2f"|format(b.profit) }}</span></div>
+  {% endfor %}
+  {% endif %}
+</section>
+{% endblock %}

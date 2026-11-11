@@ -44,6 +44,21 @@
     <span class="chance">{{ line.chance|percent }}</span>
     <span class="badge{% if line.verdict == BEATS %} ok{% endif %}">{{ line.verdict }}</span>
     <span class="odds">fair odds {{ line.chance|fair_odds }}</span>
+    <div class="acts">
+    {% if line.key in disagreed and started %}<span class="onslip">You disagree</span>{% endif %}
+    {% if not started %}
+    <form method="post" action="/disagree">
+      <input type="hidden" name="competition" value="{{ m.competition }}">
+      <input type="hidden" name="home" value="{{ p.home }}">
+      <input type="hidden" name="away" value="{{ p.away }}">
+      <input type="hidden" name="date" value="{{ m.match_date }}">
+      <input type="hidden" name="key" value="{{ line.key }}">
+      <input type="hidden" name="on" value="{{ 0 if line.key in disagreed else 1 }}">
+      <input type="hidden" name="next" value="{{ here }}">
+      <button class="quiet{% if line.key in disagreed %} on{% endif %}" type="submit"
+              title="Flag this line; the report card scores your call after the match">{{ "You disagree (undo)" if line.key in disagreed else "I disagree" }}</button>
+    </form>
+    {% endif %}
     {% if line.key in on_slip %}
     <span class="onslip">On your slip</span>
     {% elif not started %}
@@ -57,6 +72,7 @@
       <button class="quiet" type="submit">Add to slip</button>
     </form>
     {% endif %}
+    </div>
   </div>
   {% endfor %}
   <ul class="why">
@@ -64,6 +80,37 @@
   </ul>
 </section>
 {% endfor %}
+{% if not started or forebet %}
+<section class="card">
+  <h3>What does Forebet say?</h3>
+  <p class="sub">Read it on Forebet and type it here before kickoff. The report card then scores
+    Forebet and this app on the same matches.{% if forebet %} Saved: Forebet picks
+    {{ {"1": p.home, "X": "the draw", "2": p.away}[forebet.pick] }}.{% endif %}</p>
+  {% if not started %}
+  <form method="post" action="/forebet">
+    <input type="hidden" name="competition" value="{{ m.competition }}">
+    <input type="hidden" name="home" value="{{ p.home }}">
+    <input type="hidden" name="away" value="{{ p.away }}">
+    <input type="hidden" name="date" value="{{ m.match_date }}">
+    <input type="hidden" name="next" value="{{ here }}">
+    <label for="fb_pick">Forebet's pick</label>
+    <select id="fb_pick" name="pick">
+      {% for value, text in (("", "No entry"), ("1", p.home ~ " win (1)"), ("X", "Draw (X)"), ("2", p.away ~ " win (2)")) %}
+      <option value="{{ value }}"{% if forebet and forebet.pick == value %} selected{% endif %}>{{ text }}</option>
+      {% endfor %}
+    </select>
+    <div class="row3">
+      {% for name, text in (("p_home", "1 %"), ("p_draw", "X %"), ("p_away", "2 %")) %}
+      <label>{{ text }}
+        <input class="small" name="{{ name }}" inputmode="decimal" placeholder="optional"
+               value="{{ (forebet[name] * 100)|round|int if forebet and forebet[name] is not none else '' }}"></label>
+      {% endfor %}
+    </div>
+    <button type="submit">Save Forebet's pick</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
 {% if p.h2h %}
 <section class="card">
   <h3>Head-to-head</h3>

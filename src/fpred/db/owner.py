@@ -41,6 +41,16 @@ CREATE TABLE IF NOT EXISTS typed_odds (
   kickoff_utc TEXT, key TEXT NOT NULL, label TEXT NOT NULL,
   odds REAL NOT NULL, chance REAL NOT NULL, verdict TEXT NOT NULL, typed_utc TEXT NOT NULL,
   PRIMARY KEY (competition, match_date, home, away, key));
+CREATE TABLE IF NOT EXISTS forebet (
+  competition TEXT NOT NULL, match_date TEXT NOT NULL, home TEXT NOT NULL, away TEXT NOT NULL,
+  kickoff_utc TEXT, pick TEXT NOT NULL, p_home REAL, p_draw REAL, p_away REAL,
+  entered_utc TEXT NOT NULL,
+  PRIMARY KEY (competition, match_date, home, away));
+CREATE TABLE IF NOT EXISTS disagree (
+  competition TEXT NOT NULL, match_date TEXT NOT NULL, home TEXT NOT NULL, away TEXT NOT NULL,
+  kickoff_utc TEXT, key TEXT NOT NULL, label TEXT NOT NULL, chance REAL NOT NULL,
+  flagged_utc TEXT NOT NULL,
+  PRIMARY KEY (competition, match_date, home, away, key));
 """
 _STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
@@ -186,3 +196,49 @@ def forget_odds(conn: sqlite3.Connection, competition: str, match_date: str, hom
 
 def typed_odds(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute("SELECT * FROM typed_odds ORDER BY match_date, typed_utc, key").fetchall()
+
+
+_MATCH = "competition = ? AND match_date = ? AND home = ? AND away = ?"
+
+
+def save_forebet(conn: sqlite3.Connection, competition: str, match_date: str, home: str,
+                 away: str, kickoff_utc: str | None, pick: str,
+                 chances: tuple[float, float, float] | None, now: datetime) -> None:
+    """What Forebet says for a match, typed by the owner: its pick ("1", "X" or "2") and,
+    if typed, its three chances. Typing again replaces the entry."""
+    p_home, p_draw, p_away = chances if chances is not None else (None, None, None)
+    conn.execute(
+        "INSERT OR REPLACE INTO forebet (competition, match_date, home, away, kickoff_utc, pick, "
+        "p_home, p_draw, p_away, entered_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (competition, match_date, home, away, kickoff_utc, pick, p_home, p_draw, p_away,
+         _stamp(now)))
+    conn.commit()
+
+
+def delete_forebet(conn: sqlite3.Connection, competition: str, match_date: str, home: str,
+                   away: str) -> None:
+    conn.execute(f"DELETE FROM forebet WHERE {_MATCH}", (competition, match_date, home, away))
+    conn.commit()
+
+
+def forebets(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM forebet ORDER BY match_date, home").fetchall()
+
+
+def set_disagree(conn: sqlite3.Connection, competition: str, match_date: str, home: str,
+                 away: str, kickoff_utc: str | None, key: str, label: str, chance: float,
+                 on: bool, now: datetime) -> None:
+    """Flag (or unflag) a line the owner disagrees with, keeping the chance shown at the time."""
+    if on:
+        conn.execute(
+            "INSERT OR IGNORE INTO disagree (competition, match_date, home, away, kickoff_utc, "
+            "key, label, chance, flagged_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (competition, match_date, home, away, kickoff_utc, key, label, chance, _stamp(now)))
+    else:
+        conn.execute(f"DELETE FROM disagree WHERE {_MATCH} AND key = ?",
+                     (competition, match_date, home, away, key))
+    conn.commit()
+
+
+def disagrees(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM disagree ORDER BY match_date, home, flagged_utc").fetchall()

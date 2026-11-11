@@ -61,12 +61,13 @@ class Clock:
 
 
 def client_for(predictor=None, fixtures=lambda: FIXTURES, clock=None, owner_db=None,
-               now=lambda: datetime(2026, 6, 1, 0, 0, tzinfo=timezone.utc)) -> TestClient:
+               now=lambda: datetime(2026, 6, 1, 0, 0, tzinfo=timezone.utc),
+               results=lambda first, last: {}) -> TestClient:
     one = predictor or FakePredictor()
     app = create_app(predictors={code: one for code in ("E0", "SP1", "E1")}, fixtures=fixtures,
                      pin="4821",
                      secret="test-secret", today=lambda: TODAY, tz=ZoneInfo("Africa/Lagos"),
-                     clock=clock or Clock(), now=now,
+                     clock=clock or Clock(), now=now, results=results,
                      owner_db=owner_db or Path(tempfile.mkdtemp()) / "owner.db")
     return TestClient(app, follow_redirects=False)
 

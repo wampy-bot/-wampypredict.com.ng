@@ -50,6 +50,16 @@ h3.day { font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; col
 .badge { justify-self: start; font-size: .75rem; padding: 2px 8px; border-radius: 99px;
   background: var(--warn-bg); color: var(--warn-ink); }
 .badge.ok { background: var(--ok-bg); color: var(--ok-ink); }
+.line .acts { grid-column: 1 / -1; display: flex; gap: 8px; justify-content: end;
+  align-items: center; flex-wrap: wrap; }
+.line .acts form { display: flex; }
+button.quiet.on { background: var(--warn-bg); color: var(--warn-ink); }
+table.cal { min-width: 17rem; border-collapse: collapse; font-variant-numeric: tabular-nums;
+  font-size: .9rem; }
+table.cal th, table.cal td { text-align: right; padding: 6px 4px; border-top: 1px solid var(--line); }
+table.cal th:first-child, table.cal td:first-child { text-align: left; }
+table.cal th { color: var(--soft); font-weight: 600; }
+.row3 { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
 .value { margin: 6px 0 0; font-size: .9rem; color: var(--soft); }
 .value.flag { background: var(--ok-bg); color: var(--ok-ink); border-radius: 10px;
   padding: 6px 10px; font-weight: 600; }
@@ -90,7 +100,7 @@ footer { color: var(--soft); font-size: .8rem; margin-top: 24px; }
 <body>
 <main>
 {% if slip_count is defined %}
-<nav class="top"><a href="/">Fixtures</a><a href="/slip">Slip ({{ slip_count }})</a></nav>
+<nav class="top"><a href="/">Fixtures</a><a href="/slip">Slip ({{ slip_count }})</a><a href="/report">Report</a></nav>
 {% endif %}
 {% block body %}{% endblock %}
 <footer>Chances are estimates from past results, never certainties. Only bet what you can
