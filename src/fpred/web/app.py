@@ -1,4 +1,5 @@
-"""The phone pages: a PIN form, the week's fixtures, and one page of market cards per match.
+"""The phone pages: a PIN form, the week's fixtures by league, one page of market cards per
+match, and the slip.
 
 Server-rendered HTML (Jinja2 with autoescape on). Every page except the PIN form needs a signed
 cookie. Chances are never shown as 0% or 100%: the model can't be certain, so the page can't be.
@@ -9,21 +10,27 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+import math
+import sqlite3
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Protocol
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote
 
+import numpy as np
 import pandas as pd
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from fpred.evaluate.report import BEATS
+from fpred.db import owner as store
+from fpred.evaluate.report import BEATS, NOT_YET
 from fpred.leagues import LEAGUES
-from fpred.predict import MatchPrediction
+from fpred.predict import Line, MatchPrediction
+from fpred.slip import LEVELS, Filters, Pick, parse_odds, slip_total, sort_slip
 from fpred.sources.base import SourceError
 
 log = logging.getLogger(__name__)
@@ -33,11 +40,16 @@ COOKIE_DAYS = 30
 DAYS_AHEAD = 7
 MAX_WRONG_PINS = 5
 LOCK_SECONDS = 60
+MAX_TEAM_NAME = 80
 _TEMPLATES = Path(__file__).parent / "templates"
+_NO_FIXTURES = ("Couldn't get the fixtures. Check the internet connection on the PC and reload "
+                "this page.")
 
 
 class PredictsMatches(Protocol):
     def predict(self, home: str, away: str, today: date) -> MatchPrediction: ...
+
+    def grid(self, home: str, away: str, today: date) -> np.ndarray: ...
 
 
 def percent(chance: float) -> str:
@@ -73,25 +85,71 @@ def _day_heading(day: str) -> str:
     return f"{d:%A} {d.day} {d:%B}"
 
 
-def _local_time(kickoff_utc: str | None, tz: tzinfo | None) -> str:
+def _short_date(day: str) -> str:
+    d = date.fromisoformat(day)
+    return f"{d.day} {d:%b} {d.year}"
+
+
+def _parse_utc(kickoff_utc: object) -> datetime | None:
     if not isinstance(kickoff_utc, str):
-        return ""
-    utc = datetime.strptime(kickoff_utc, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    return utc.astimezone(tz).strftime("%H:%M")
+        return None
+    return datetime.strptime(kickoff_utc, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+def _local_time(kickoff_utc: object, tz: tzinfo | None) -> str:
+    utc = _parse_utc(kickoff_utc)
+    return utc.astimezone(tz).strftime("%H:%M") if utc else ""
+
+
+def _kicked_off(match_date: str, kickoff_utc: object, now: datetime, today: date) -> bool:
+    if match_date < today.isoformat():
+        return True
+    kickoff = _parse_utc(kickoff_utc)
+    return kickoff is not None and kickoff <= now
+
+
+def _local_path(target: str | None, default: str = "/") -> str:
+    """``target`` if it is a path inside this app, else ``default`` (never another site)."""
+    if not target or not target.startswith("/") or target.startswith("//") or "\\" in target:
+        return default
+    return target
+
+
+def _match_path(competition: str, home: str, away: str, match_date: str) -> str:
+    return "/match/" + "/".join(quote(part, safe="") for part in (competition, home, away,
+                                                                    match_date))
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def create_app(*, predictors: Mapping[str, PredictsMatches],
-               fixtures: Callable[[], pd.DataFrame], pin: str, secret: str, today: Callable[[], date] = date.today, tz: tzinfo | None = None,
-               clock: Callable[[], float] = time.monotonic) -> FastAPI:
+               fixtures: Callable[[], pd.DataFrame], pin: str, secret: str, owner_db: Path,
+               today: Callable[[], date] = date.today, tz: tzinfo | None = None,
+               clock: Callable[[], float] = time.monotonic,
+               now: Callable[[], datetime] = _utc_now) -> FastAPI:
     """One predictor per league code. ``fixtures`` returns upcoming matches
-    (``FIXTURE_COLUMNS``); ``tz=None`` = the PC's zone."""
+    (``FIXTURE_COLUMNS``); ``owner_db`` holds favourites and the slip; ``tz=None`` = the PC's zone.
+    """
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     env = Environment(loader=FileSystemLoader(_TEMPLATES), autoescape=select_autoescape(["html"]))
-    env.filters.update(percent=percent, fair_odds=fair_odds)
+    env.filters.update(percent=percent, fair_odds=fair_odds, short_date=_short_date)
     env.globals["BEATS"] = BEATS
     throttle = {"wrong": 0, "locked_until": 0.0}
 
+    @contextmanager
+    def owner() -> Iterator[sqlite3.Connection]:
+        conn = store.connect_owner(owner_db)
+        try:
+            yield conn
+        finally:
+            conn.close()
+
     def page(name: str, status: int = 200, **context: object) -> HTMLResponse:
+        if name != "login.html":
+            with owner() as conn:
+                context["slip_count"] = len(store.picks(conn))
         return HTMLResponse(env.get_template(name).render(**context), status_code=status)
 
     def week() -> tuple[list[dict], str | None]:
@@ -104,14 +162,32 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         rows = [r for r in table.to_dict("records")
                 if first.isoformat() <= r["match_date"] <= last.isoformat()]
         for r in rows:
+            r["kickoff_utc"] = r["kickoff_utc"] if isinstance(r["kickoff_utc"], str) else None
             r["time"] = _local_time(r["kickoff_utc"], tz)
+            r["league"] = LEAGUES.get(r["competition"], r["competition"])
         rows.sort(key=lambda r: (r["match_date"], r["kickoff_utc"] or "", r["home_team"]))
         return rows, newest
+
+    def find_fixture(rows: list[dict], competition: str, home: str, away: str,
+                     match_date: str) -> dict | None:
+        return next((r for r in rows
+                     if (r["competition"], r["home_team"], r["away_team"], r["match_date"])
+                     == (competition, home, away, match_date)), None)
 
     def signed_in(request: Request) -> bool:
         return _cookie_ok(secret, request.cookies.get(COOKIE))
 
-    to_login = RedirectResponse("/login", status_code=303)
+    async def form_of(request: Request) -> dict[str, str]:
+        data = parse_qs((await request.body()).decode("utf-8", "replace"), keep_blank_values=True)
+        return {name: values[0] for name, values in data.items()}
+
+    def go(target: str) -> RedirectResponse:
+        return RedirectResponse(target, status_code=303)
+
+    def message(status: int, title: str, text: str) -> HTMLResponse:
+        return page("message.html", status, title=title, message=text)
+
+    # --- PIN -----------------------------------------------------------------------------
 
     @app.get("/login")
     def login_form() -> Response:
@@ -120,9 +196,9 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
     @app.post("/login")
     async def login(request: Request) -> Response:
         if clock() < throttle["locked_until"]:
-            return page("login.html", 429, error="Too many wrong tries. Wait a minute, then try again.")
-        form = parse_qs((await request.body()).decode("utf-8", "replace"))
-        given = form.get("pin", [""])[0]
+            return page("login.html", 429,
+                        error="Too many wrong tries. Wait a minute, then try again.")
+        given = (await form_of(request)).get("pin", "")
         if not hmac.compare_digest(given.encode(), pin.encode()):
             throttle["wrong"] += 1
             if throttle["wrong"] >= MAX_WRONG_PINS:
@@ -131,57 +207,190 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
             return page("login.html", 401, error="Wrong PIN.")
         throttle["wrong"] = 0
         expires = int(time.time()) + COOKIE_DAYS * 86400
-        response = RedirectResponse("/", status_code=303)
+        response = go("/")
         response.set_cookie(COOKIE, f"{expires}.{_sign(secret, expires)}", httponly=True,
                             samesite="lax", max_age=COOKIE_DAYS * 86400)
         return response
 
+    # --- fixtures and favourites ---------------------------------------------------------
+
     @app.get("/")
     def index(request: Request) -> Response:
         if not signed_in(request):
-            return to_login
+            return go("/login")
         try:
             rows, newest = week()
         except SourceError as exc:
             log.warning("no fixtures: %s", exc)
-            return page("message.html", title="Fixtures",
-                        message="Couldn't get the fixtures. Check the internet connection on "
-                                "the PC and reload this page.")
+            return message(200, "Fixtures", _NO_FIXTURES)
+        with owner() as conn:
+            starred = store.favourites(conn)
+        for r in rows:
+            r["fav"] = r["home_team"] in starred or r["away_team"] in starred
         leagues = []
         for code in [c for c in LEAGUES if c in predictors] + [c for c in predictors
                                                                if c not in LEAGUES]:
             days: dict[str, list[dict]] = {}
-            for r in rows:
+            for r in sorted(rows, key=lambda r: (r["match_date"], not r["fav"])):  # stable sort
                 if r["competition"] == code:
                     days.setdefault(_day_heading(r["match_date"]), []).append(r)
             if days:
                 leagues.append({"code": code, "name": LEAGUES.get(code, code), "days": days})
-        return page("index.html", leagues=leagues,
-                    newest=_day_heading(newest) if newest else None)
+        return page("index.html", leagues=leagues, favourites=[r for r in rows if r["fav"]],
+                    day_heading=_day_heading, newest=_day_heading(newest) if newest else None)
+
+    @app.post("/favourite")
+    async def favourite(request: Request) -> Response:
+        if not signed_in(request):
+            return go("/login")
+        form = await form_of(request)
+        team = form.get("team", "").strip()
+        if team and len(team) <= MAX_TEAM_NAME:
+            with owner() as conn:
+                store.set_favourite(conn, team, form.get("on") == "1")
+        return go(_local_path(form.get("next")))
+
+    # --- match page ----------------------------------------------------------------------
 
     @app.get("/match/{competition}/{home}/{away}/{match_date}")
     def match(request: Request, competition: str, home: str, away: str,
               match_date: str) -> Response:
         if not signed_in(request):
-            return to_login
+            return go("/login")
         try:
             rows, _ = week()
         except SourceError as exc:
             log.warning("no fixtures: %s", exc)
-            return page("message.html", 503, title="Match",
-                        message="Couldn't get the fixtures. Check the internet connection on "
-                                "the PC and reload this page.")
-        fixture = next((r for r in rows
-                        if (r["competition"], r["home_team"], r["away_team"], r["match_date"])
-                        == (competition, home, away, match_date)), None)
+            return message(503, "Match", _NO_FIXTURES)
+        fixture = find_fixture(rows, competition, home, away, match_date)
         if fixture is None:
-            return page("message.html", 404, title="Match",
-                        message="That match is not in the next 7 days of fixtures.")
+            return message(404, "Match", "That match is not in the next 7 days of fixtures.")
         try:
             prediction = predictors[competition].predict(home, away, today())
         except ValueError as exc:
-            return page("message.html", 503, title="Match", message=f"No prediction yet: {exc}")
-        return page("match.html", p=prediction, league=LEAGUES.get(competition, competition),
-                    day=_day_heading(match_date), time=fixture["time"])
+            return message(503, "Match", f"No prediction yet: {exc}")
+        with owner() as conn:
+            starred = store.favourites(conn)
+            on_slip = {r["key"] for r in store.picks(conn)
+                       if (r["competition"], r["home"], r["away"], r["match_date"])
+                       == (competition, home, away, match_date)}
+        return page("match.html", p=prediction, league=fixture["league"], m=fixture,
+                    day=_day_heading(match_date), time=fixture["time"], starred=starred,
+                    on_slip=on_slip, here=_match_path(competition, home, away, match_date),
+                    started=_kicked_off(match_date, fixture["kickoff_utc"], now(), today()))
+
+    # --- slip ----------------------------------------------------------------------------
+
+    def line_of(prediction: MatchPrediction | None, key: str) -> Line | None:
+        if prediction is None:
+            return None
+        return next((line for card in prediction.cards for line in card.lines if line.key == key),
+                    None)
+
+    def todays_picks(rows: list[sqlite3.Row]) -> list[Pick]:
+        """The stored selections with today's chances; one model call per match."""
+        predictions: dict[tuple[str, str, str], MatchPrediction | None] = {}
+        picks = []
+        for r in rows:
+            kicked = _kicked_off(r["match_date"], r["kickoff_utc"], now(), today())
+            chance, verdict, little = None, NOT_YET, False
+            if not kicked and r["competition"] in predictors:
+                match_key = (r["competition"], r["home"], r["away"])
+                if match_key not in predictions:
+                    try:
+                        predictions[match_key] = predictors[r["competition"]].predict(
+                            r["home"], r["away"], today())
+                    except ValueError:
+                        predictions[match_key] = None
+                prediction = predictions[match_key]
+                line = line_of(prediction, r["key"])
+                if line is not None and prediction is not None:
+                    chance, verdict = line.chance, line.verdict
+                    little = bool(prediction.little_data)
+            picks.append(Pick(
+                item_id=r["item_id"], competition=r["competition"], match_date=r["match_date"],
+                home=r["home"], away=r["away"], key=r["key"], label=r["label"],
+                pinned=bool(r["pinned"]), book_odds=r["book_odds"], chance=chance,
+                verdict=verdict, little_data=little, kicked_off=kicked))
+        return picks
+
+    @app.get("/slip")
+    def slip_page(request: Request) -> Response:
+        if not signed_in(request):
+            return go("/login")
+        with owner() as conn:
+            rows, filters = store.picks(conn), store.load_filters(conn)
+        slip = sort_slip(todays_picks(rows), filters)
+        kept = [p for p, _ in slip.kept]
+        total = slip_total(kept, lambda p: predictors[p.competition].grid(p.home, p.away, today()))
+        one_in = (round(1 / total.chance)
+                  if total.chance and not total.impossible and total.chance <= 0.5 else None)
+        typed = [p.book_odds for p in kept if p.book_odds is not None]
+        return page("slip.html", slip=slip, total=total, one_in=one_in, filters=filters,
+                    levels=LEVELS, book_total=math.prod(typed) if typed else None,
+                    book_complete=len(typed) == len(kept))
+
+    @app.post("/slip/add")
+    async def slip_add(request: Request) -> Response:
+        if not signed_in(request):
+            return go("/login")
+        form = await form_of(request)
+        competition, home, away, match_date, key = (form.get(name, "") for name in (
+            "competition", "home", "away", "date", "key"))
+        try:
+            rows, _ = week()
+        except SourceError:
+            return message(503, "Slip", _NO_FIXTURES)
+        fixture = find_fixture(rows, competition, home, away, match_date)
+        if fixture is None or _kicked_off(match_date, fixture["kickoff_utc"], now(), today()):
+            return message(404, "Slip", "That match is not open: it is not in the next 7 days "
+                                        "of fixtures, or it has kicked off.")
+        try:
+            line = line_of(predictors[competition].predict(home, away, today()), key)
+        except ValueError as exc:
+            return message(503, "Slip", f"No prediction yet: {exc}")
+        if line is None:
+            return message(404, "Slip", "That line is not on the match page.")
+        with owner() as conn:
+            store.add_pick(conn, competition, match_date, fixture["kickoff_utc"], home, away,
+                           key, line.label)
+        return go(_local_path(form.get("next"),
+                              _match_path(competition, home, away, match_date)))
+
+    async def change(request: Request,
+                     action: Callable[[sqlite3.Connection, dict[str, str]], None]) -> Response:
+        if not signed_in(request):
+            return go("/login")
+        form = await form_of(request)
+        with owner() as conn:
+            action(conn, form)
+        return go("/slip")
+
+    def item(form: dict[str, str]) -> int:
+        return int(form["id"]) if form.get("id", "").isdigit() else -1
+
+    @app.post("/slip/pin")
+    async def slip_pin(request: Request) -> Response:
+        return await change(request, lambda conn, form: store.set_pinned(
+            conn, item(form), form.get("on") == "1"))
+
+    @app.post("/slip/odds")
+    async def slip_odds(request: Request) -> Response:
+        return await change(request, lambda conn, form: store.set_book_odds(
+            conn, item(form), parse_odds(form.get("odds", ""))))
+
+    @app.post("/slip/remove")
+    async def slip_remove(request: Request) -> Response:
+        return await change(request, lambda conn, form: store.remove_pick(conn, item(form)))
+
+    @app.post("/slip/clear")
+    async def slip_clear(request: Request) -> Response:
+        return await change(request, lambda conn, form: store.clear_picks(conn))
+
+    @app.post("/slip/filters")
+    async def slip_filters(request: Request) -> Response:
+        return await change(request, lambda conn, form: store.save_filters(conn, Filters.clean(
+            form.get("level", ""), form.get("odds_min", ""), form.get("odds_max", ""),
+            form.get("side", ""))))
 
     return app

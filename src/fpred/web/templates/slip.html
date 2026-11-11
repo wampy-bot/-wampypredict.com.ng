@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% block title %}Slip{% endblock %}
+{% macro match_name(p) %}{{ p.home }} v {{ p.away }}{% endmacro %}
+{% block body %}
+<h1>Slip</h1>
+{% if not slip.kept and not slip.removed %}
+<p class="card">Your slip is empty. Open a match and tap “Add to slip” next to a line.</p>
+{% else %}
+
+<section class="card">
+  <h3>Whole slip</h3>
+  {% if not slip.kept %}
+  <p class="sub">Nothing passes your filters right now.</p>
+  {% elif total.impossible %}
+  <p class="note">These selections can't all win: two of them in the same match rule each other
+    out.</p>
+  {% else %}
+  <div class="line">
+    <span class="what">Chance that every selection wins</span>
+    <span class="chance">{{ total.chance|percent }}</span>
+    <span class="odds">{% if one_in %}about 1 in {{ one_in }}{% endif %}</span>
+    <span class="odds">fair odds {{ total.chance|fair_odds }}</span>
+  </div>
+  {% if book_total %}
+  <div class="line">
+    <span class="what">{{ "Bookmaker odds" if book_complete else "Bookmaker odds so far" }}</span>
+    <span class="chance">{{ "%.2f"|format(book_total) }}</span>
+    <span class="odds">{{ "all typed odds multiplied" if book_complete
+                          else "not every selection has typed odds yet" }}</span>
+  </div>
+  {% endif %}
+  {% if total.approximate %}
+  <p class="sub">Approximate: half-time lines in the same match were multiplied in.</p>
+  {% endif %}
+  {% endif %}
+</section>
+
+{% if slip.kept %}
+<h2>Selections</h2>
+{% if slip.not_reliable or slip.little_data %}
+<p class="note">
+  {% if slip.not_reliable %}{{ slip.not_reliable }} of these selections {{ "is" if slip.not_reliable == 1 else "are" }} labelled “not reliable yet”.{% endif %}
+  {% if slip.little_data %}{{ slip.little_data }} {{ "involves" if slip.little_data == 1 else "involve" }} a team with little data.{% endif %}
+</p>
+{% endif %}
+{% for p, failed in slip.kept %}
+<section class="card">
+  <div class="line first">
+    <span class="what">{{ match_name(p) }}: {{ p.label }}</span>
+    <span class="chance">{{ p.chance|percent }}</span>
+    <span class="badge{% if p.verdict == BEATS %} ok{% endif %}">{{ p.verdict }}</span>
+    <span class="odds">fair odds {{ p.chance|fair_odds }}</span>
+  </div>
+  {% if p.pinned %}
+  <p class="sub">Pinned: you chose to keep this whatever the filters say.
+    {% if failed %}Without the pin it would go: {{ failed|join("; ") }}.{% endif %}</p>
+  {% endif %}
+  <div class="tools">
+    <form method="post" action="/slip/odds">
+      <input type="hidden" name="id" value="{{ p.item_id }}">
+      <label>Bookmaker odds
+        <input class="small" name="odds" value="{{ p.book_odds if p.book_odds else '' }}"
+               inputmode="decimal" placeholder="e.g. 1.85"></label>
+      <button class="quiet" type="submit">Save</button>
+    </form>
+    <form method="post" action="/slip/pin">
+      <input type="hidden" name="id" value="{{ p.item_id }}">
+      <input type="hidden" name="on" value="{{ 0 if p.pinned else 1 }}">
+      <button class="quiet" type="submit">{{ "Unpin" if p.pinned else "Pin" }}</button>
+    </form>
+    <form method="post" action="/slip/remove">
+      <input type="hidden" name="id" value="{{ p.item_id }}">
+      <button class="quiet" type="submit">Delete</button>
+    </form>
+  </div>
+</section>
+{% endfor %}
+<section class="card">
+  <h3>Copy</h3>
+  <textarea id="copy" rows="{{ slip.kept|length + 1 }}" readonly>{% for p, _ in slip.kept %}{{ match_name(p) }}: {{ p.label }}
+{% endfor %}</textarea>
+  <button class="quiet" type="button"
+          onclick="var t=document.getElementById('copy');t.select();document.execCommand('copy');this.textContent='Copied'">Copy text</button>
+</section>
+{% endif %}
+
+{% if slip.removed %}
+<h2>Removed games</h2>
+{% for p, reason in slip.removed %}
+<section class="card">
+  <p class="what">{{ match_name(p) }}: {{ p.label }}</p>
+  <p class="sub">Removed: {{ reason }}.</p>
+  <div class="tools">
+    {% if not p.kicked_off and p.chance is not none %}
+    <form method="post" action="/slip/pin">
+      <input type="hidden" name="id" value="{{ p.item_id }}">
+      <input type="hidden" name="on" value="1">
+      <button class="quiet" type="submit">Put back (pin)</button>
+    </form>
+    <form method="post" action="/slip/odds">
+      <input type="hidden" name="id" value="{{ p.item_id }}">
+      <label>Bookmaker odds
+        <input class="small" name="odds" value="{{ p.book_odds if p.book_odds else '' }}"
+               inputmode="decimal" placeholder="e.g. 1.85"></label>
+      <button class="quiet" type="submit">Save</button>
+    </form>
+    {% endif %}
+    <form method="post" action="/slip/remove">
+      <input type="hidden" name="id" value="{{ p.item_id }}">
+      <button class="quiet" type="submit">Delete</button>
+    </form>
+  </div>
+</section>
+{% endfor %}
+{% endif %}
+{% endif %}
+
+<h2>Filters</h2>
+<form class="card" method="post" action="/slip/filters">
+  <label for="level">Lowest chance for one selection</label>
+  <select id="level" name="level">
+    {% for value in levels %}
+    <option value="{{ value }}"{% if value == filters.level %} selected{% endif %}>{{ "Any" if value == 0 else "At least " ~ value ~ "%" }}</option>
+    {% endfor %}
+  </select>
+  <label for="odds_min">Odds from</label>
+  <input id="odds_min" name="odds_min" value="{{ filters.odds_min if filters.odds_min else '' }}" inputmode="decimal" placeholder="no lowest">
+  <label for="odds_max">Odds up to</label>
+  <input id="odds_max" name="odds_max" value="{{ filters.odds_max if filters.odds_max else '' }}" inputmode="decimal" placeholder="no highest">
+  <label for="side">Side</label>
+  <select id="side" name="side">
+    {% for value, text in (("all", "Any selection"), ("home", "Home side only"), ("away", "Away side only")) %}
+    <option value="{{ value }}"{% if value == filters.side %} selected{% endif %}>{{ text }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit">Apply filters</button>
+  <p class="sub">The lowest chance applies to each selection on its own. The whole slip's chance
+    is lower, because every selection has to win. Odds use what you typed for a line, or its fair
+    odds when you typed nothing.</p>
+</form>
+{% if slip.kept or slip.removed %}
+<form method="post" action="/slip/clear"><button class="quiet" type="submit">Empty the slip</button></form>
+{% endif %}
+{% endblock %}

@@ -38,4 +38,7 @@ Personal app that turns free football data into honest match probabilities. Desi
   changed; bump `MODEL_VERSION` in `src/fpred/models/goals.py` whenever the model changes.
 - `src/ingestion/` was made by another tool (FreeLLMAPI): untracked and unused. Don't import, edit or
   commit it.
+- `data/owner.db` holds the owner's favourites, slip and filters. It is not rebuildable from
+  `data/raw/`, so never delete it when rebuilding `data/football.db`.
+- A pinned slip line ("banker") only means the owner kept it; never describe it as safe.
 - `graphify-out/` is a generated knowledge graph of this project; don't edit it by hand.

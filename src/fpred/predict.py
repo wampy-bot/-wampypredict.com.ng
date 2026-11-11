@@ -8,17 +8,19 @@ labelled "not reliable yet". Reasons are templates filled with numbers from thos
 from __future__ import annotations
 
 import logging
+import sqlite3
 import threading
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from fpred.db.connection import connect
 from fpred.evaluate.replay import MIN_TRAINING_MATCHES
 from fpred.evaluate.tuning import WINDOW_DAYS, XI, GoalsSettings, load_settings, verdict_for
-from fpred.markets.goals_markets import goal_markets, half_markets
+from fpred.markets.goals_markets import goal_markets, half_markets, top_scores
 from fpred.models.calibration import apply_calibrations
 from fpred.models.goals import (
     PRIOR_STRENGTH,
@@ -34,6 +36,8 @@ log = logging.getLogger(__name__)
 
 FORM_GAMES = 5
 VENUE_GAMES = 10
+H2H_MEETINGS = 6
+H2H_FEW = 3
 
 
 @dataclass(frozen=True)
@@ -52,6 +56,66 @@ class Card:
 
 
 @dataclass(frozen=True)
+class Meeting:
+    match_date: str
+    home: str
+    away: str
+    home_goals: int
+    away_goals: int
+    competition: str
+
+
+@dataclass(frozen=True)
+class HeadToHead:
+    """The last meetings of two teams (newest first), counted from the fixture's home team."""
+
+    home: str
+    away: str
+    meetings: tuple[Meeting, ...]
+
+    def _wins(self, team: str) -> int:
+        return sum(1 for m in self.meetings
+                   if (m.home_goals > m.away_goals and m.home == team)
+                   or (m.away_goals > m.home_goals and m.away == team))
+
+    @property
+    def home_wins(self) -> int:
+        return self._wins(self.home)
+
+    @property
+    def away_wins(self) -> int:
+        return self._wins(self.away)
+
+    @property
+    def draws(self) -> int:
+        return sum(1 for m in self.meetings if m.home_goals == m.away_goals)
+
+    @property
+    def few(self) -> bool:
+        return len(self.meetings) < H2H_FEW
+
+    @property
+    def summary(self) -> str:
+        wins = "win" if self.home_wins == 1 else "wins"
+        draws = "draw" if self.draws == 1 else "draws"
+        return (f"{self.home} {self.home_wins} {wins}, {self.draws} {draws}, "
+                f"{self.away} {self.away_wins}")
+
+
+def head_to_head(conn: sqlite3.Connection, home: str, away: str, before: date,
+                 n: int = H2H_MEETINGS) -> HeadToHead:
+    """The two teams' last ``n`` stored meetings before ``before``, in any competition."""
+    rows = conn.execute(
+        "SELECT m.match_date, h.name, a.name, m.home_goals, m.away_goals, m.competition "
+        "FROM matches m JOIN teams h ON h.team_id = m.home_team_id "
+        "JOIN teams a ON a.team_id = m.away_team_id "
+        "WHERE m.match_date < ? AND ((h.name = ? AND a.name = ?) OR (h.name = ? AND a.name = ?)) "
+        "ORDER BY m.match_date DESC, m.match_id DESC LIMIT ?",
+        (before.isoformat(), home, away, away, home, n)).fetchall()
+    return HeadToHead(home, away, tuple(Meeting(*row) for row in rows))
+
+
+@dataclass(frozen=True)
 class MatchPrediction:
     home: str
     away: str
@@ -60,6 +124,7 @@ class MatchPrediction:
     lam: float                    # expected goals, home
     mu: float                     # expected goals, away
     tuned: bool                   # False = no usable tuned settings, defaults were used
+    h2h: HeadToHead | None = None
 
 
 @dataclass(frozen=True)
@@ -153,11 +218,16 @@ class Predictor:
                 self._day = today
             return self._model
 
+    def grid(self, home: str, away: str, today: date) -> np.ndarray:
+        """The match's score grid (rows home goals, columns away goals), as of ``today``."""
+        return score_grid(self._model_for(today).params, home, away)
+
     def predict(self, home: str, away: str, today: date) -> MatchPrediction:
         """Every card for ``home`` v ``away``, using only matches before ``today``."""
         model = self._model_for(today)
         params, settings, training = model.params, model.settings, model.training
-        chances = {**goal_markets(score_grid(params, home, away)),
+        grid = score_grid(params, home, away)
+        chances = {**goal_markets(grid),
                    **half_markets(params, home, away, model.share)}
         if settings is not None:
             chances = apply_calibrations(pd.DataFrame([chances]), settings.calibrations).iloc[0].to_dict()
@@ -170,6 +240,7 @@ class Predictor:
         home_stats = venue_stats(training, home, home=True)
         away_stats = venue_stats(training, away, home=False)
         expected = f"The model expects about {lam:.1f} goals for {home} and {mu:.1f} for {away}."
+        scores = top_scores(grid, 3)
         cards = (
             Card("Match result", lines(
                 ("home", f"{home} win"), ("draw", "Draw"), ("away", f"{away} win"),
@@ -203,6 +274,18 @@ class Predictor:
                 ("away_ah_+1.5", f"{away} +1.5 (not lose by 2 or more)"),
             ), (f"Expected goals: {home} {lam:.1f}, {away} {mu:.1f} "
                 f"(a gap of {abs(lam - mu):.1f} to {home if lam >= mu else away}).",)),
+            Card("Most likely scores", tuple(
+                Line(f"score_{i}-{j}", f"{home} {i}-{j} {away}", chance,
+                     verdict_for(settings, f"score_{i}-{j}"))
+                for i, j, chance in scores),
+                ("Even the likeliest exact score is usually only around 10 to 15 in 100.",
+                 f"These three scores together cover {sum(c for _, _, c in scores):.0%} of what "
+                 "the model expects.")),
         )
+        conn = connect(self._db_path)
+        try:
+            h2h = head_to_head(conn, home, away, today)
+        finally:
+            conn.close()
         little = tuple(team for team in (home, away) if not params.rating(team)[2])
-        return MatchPrediction(home, away, cards, little, lam, mu, settings is not None)
+        return MatchPrediction(home, away, cards, little, lam, mu, settings is not None, h2h)

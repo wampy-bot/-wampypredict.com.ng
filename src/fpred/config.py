@@ -31,6 +31,11 @@ class Paths:
     def db(self) -> Path:
         return self.data / "football.db"
 
+    @property
+    def owner_db(self) -> Path:
+        """Favourite teams and the slip: the owner's choices, not rebuildable from raw files."""
+        return self.data / "owner.db"
+
     def goals_settings(self, competition: str) -> Path:
         """Tuned goals-model settings for one competition (written by `fpred tune`)."""
         return self.data / f"goals_settings_{competition}.json"

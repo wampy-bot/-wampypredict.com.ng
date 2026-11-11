@@ -4,6 +4,17 @@
 <a class="back" href="/">‹ Fixtures</a>
 <h1>{{ p.home }} v {{ p.away }}</h1>
 <p class="sub">{{ league }} · {{ day }}{% if time %}, {{ time }}{% endif %}</p>
+<div class="stars">
+  {% for team in (p.home, p.away) %}
+  <form method="post" action="/favourite">
+    <input type="hidden" name="team" value="{{ team }}">
+    <input type="hidden" name="on" value="{{ 0 if team in starred else 1 }}">
+    <input type="hidden" name="next" value="{{ here }}">
+    <button class="quiet" type="submit" aria-pressed="{{ 'true' if team in starred else 'false' }}"
+            title="Favourite teams are shown first">{{ "★" if team in starred else "☆" }} {{ team }}</button>
+  </form>
+  {% endfor %}
+</div>
 {% if p.little_data %}
 <p class="note">Little data for {{ p.little_data|join(" and ") }} (fewer than 10 matches stored,
   usually a newly promoted team). These chances are rougher than usual.</p>
@@ -28,6 +39,19 @@
     <span class="chance">{{ line.chance|percent }}</span>
     <span class="badge{% if line.verdict == BEATS %} ok{% endif %}">{{ line.verdict }}</span>
     <span class="odds">fair odds {{ line.chance|fair_odds }}</span>
+    {% if line.key in on_slip %}
+    <span class="onslip">On your slip</span>
+    {% elif not started %}
+    <form class="add" method="post" action="/slip/add">
+      <input type="hidden" name="competition" value="{{ m.competition }}">
+      <input type="hidden" name="home" value="{{ p.home }}">
+      <input type="hidden" name="away" value="{{ p.away }}">
+      <input type="hidden" name="date" value="{{ m.match_date }}">
+      <input type="hidden" name="key" value="{{ line.key }}">
+      <input type="hidden" name="next" value="{{ here }}">
+      <button class="quiet" type="submit">Add to slip</button>
+    </form>
+    {% endif %}
   </div>
   {% endfor %}
   <ul class="why">
@@ -35,4 +59,25 @@
   </ul>
 </section>
 {% endfor %}
+{% if p.h2h %}
+<section class="card">
+  <h3>Head-to-head</h3>
+  {% if not p.h2h.meetings %}
+  <p class="sub">No past meetings stored: few past meetings to go on.</p>
+  {% else %}
+  <p class="what">{{ p.h2h.summary }}</p>
+  <p class="sub">Their last {{ p.h2h.meetings|length }}
+    {{ "meeting" if p.h2h.meetings|length == 1 else "meetings" }}, newest first.
+    {% if p.h2h.few %}Few past meetings.{% endif %}</p>
+  {% for g in p.h2h.meetings %}
+  <div class="meeting">
+    <span class="when">{{ g.match_date|short_date }}</span>
+    <span>{{ g.home }} {{ g.home_goals }}-{{ g.away_goals }} {{ g.away }}</span>
+  </div>
+  {% endfor %}
+  {% endif %}
+  <p class="why">Past results, not a prediction. The model already counts these matches, and a
+    handful of games on its own proves very little.</p>
+</section>
+{% endif %}
 {% endblock %}

@@ -58,6 +58,26 @@ h3.day { font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; col
 .note { background: var(--warn-bg); color: var(--warn-ink); border-radius: 12px;
   padding: 10px 14px; margin: 0 0 12px; }
 form { display: grid; gap: 12px; }
+nav.top { display: flex; gap: 8px; margin: 0 0 8px; }
+nav.top a { flex: 1; text-align: center; padding: 10px; border-radius: 12px; font-weight: 600;
+  background: var(--card); border: 1px solid var(--line); }
+.tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 10px; }
+.tools form, .stars form, form.add { display: flex; gap: 8px; align-items: end; }
+.stars { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+button.quiet { background: transparent; color: var(--pitch); border: 1px solid var(--line);
+  padding: 8px 12px; font-weight: 600; }
+input.small { padding: 8px; max-width: 6.5rem; display: block; }
+label { font-size: .85rem; color: var(--soft); }
+select, textarea { font: inherit; padding: 12px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--card); color: var(--ink); }
+textarea { display: block; margin: 0 0 8px; min-width: 16rem; max-width: 30rem; }
+.line.first { border-top: 0; padding-top: 0; }
+.line .add { grid-column: 1 / -1; justify-content: end; }
+.onslip { grid-column: 1 / -1; text-align: right; color: var(--soft); font-size: .85rem; }
+.meeting { display: flex; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line);
+  font-variant-numeric: tabular-nums; }
+.meeting .when { color: var(--soft); min-width: 6.5rem; }
+.fixture .league { color: var(--soft); font-size: .8rem; display: block; font-weight: 400; }
 input, button { font: inherit; padding: 14px; border-radius: 12px; border: 1px solid var(--line);
   background: var(--card); color: var(--ink); }
 button { background: var(--pitch); color: var(--bg); border: 0; font-weight: 700; }
@@ -66,6 +86,9 @@ footer { color: var(--soft); font-size: .8rem; margin-top: 24px; }
 </head>
 <body>
 <main>
+{% if slip_count is defined %}
+<nav class="top"><a href="/">Fixtures</a><a href="/slip">Slip ({{ slip_count }})</a></nav>
+{% endif %}
 {% block body %}{% endblock %}
 <footer>Chances are estimates from past results, never certainties. Only bet what you can
 afford to lose.</footer>

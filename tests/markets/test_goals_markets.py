@@ -62,3 +62,37 @@ def test_half_markets_split_goals_by_the_first_half_share() -> None:
     assert m["ht_home"] + m["ht_draw"] + m["ht_away"] == pytest.approx(1)
     assert m["h1_more_goals"] + m["h2_more_goals"] + m["halves_equal"] == pytest.approx(1)
     assert m["h2_more_goals"] > m["h1_more_goals"]          # 55% of goals come after half-time
+
+
+def _any_grid() -> np.ndarray:
+    rng = np.random.default_rng(3)
+    grid = rng.random((11, 11))
+    return grid / grid.sum()
+
+
+def test_every_full_match_market_has_a_mask_that_gives_the_same_chance() -> None:
+    from fpred.markets.goals_markets import market_mask
+    grid = _any_grid()
+    for key, chance in goal_markets(grid).items():
+        mask = market_mask(key, grid.shape)
+        assert mask is not None, key
+        assert float(grid[mask].sum()) == pytest.approx(chance), key
+
+
+def test_half_markets_and_nonsense_have_no_mask() -> None:
+    from fpred.markets.goals_markets import market_mask
+    for key in ("ht_home", "h1_over_1.5", "either_half_over_2.5", "score_x-1", "score_99-0", "?"):
+        assert market_mask(key, (11, 11)) is None, key
+
+
+def test_an_exact_score_mask_is_one_cell() -> None:
+    from fpred.markets.goals_markets import market_mask
+    grid = _any_grid()
+    assert float(grid[market_mask("score_2-1", grid.shape)].sum()) == pytest.approx(grid[2, 1])
+
+
+def test_top_scores_are_the_likeliest_exact_scores_in_order() -> None:
+    from fpred.markets.goals_markets import top_scores
+    grid = np.full((11, 11), 0.001)
+    grid[1, 1], grid[2, 1], grid[1, 0], grid[10, 10] = 0.12, 0.10, 0.11, 0.5  # 10+ is not exact
+    assert top_scores(grid, 3) == [(1, 1, 0.12), (1, 0, 0.11), (2, 1, 0.10)]

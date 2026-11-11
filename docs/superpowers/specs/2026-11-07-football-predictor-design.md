@@ -314,6 +314,13 @@ Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
    list with reasons; head-to-head and top 3 exact scores on the match page; favourite teams shown
    first. Built after step 7 so the filters and favourites work across every division. Needs the
    slip from step 5 and the confidence ladder from step 4.
+   **Built** 2026-11-11, ahead of steps 4 to 6 **(owner)**, so it brought a first slip with it:
+   add a line from the match page, the slip's real chance (10.2: other matches multiplied, goal
+   lines in one match priced together from the raw score grid, half-time lines multiplied in and
+   marked approximate), fair odds, typed bookmaker odds per line, and copy text. Favourites, the
+   slip and its filters live in `data/owner.db`, apart from the football database, because they
+   can't be rebuilt from the raw downloads. Still for step 5: the value badge, the daily job and
+   frozen predictions. Exact scores are untested, so they always say "not reliable yet".
 8. Champions League and Europa League.
 9. Tier-2 countries.
 10. Later idea **(owner, 2026-11-08)**: a "Jarvis"-style assistant inside the app that answers

@@ -54,10 +54,11 @@ def test_every_chance_is_strictly_between_0_and_1_and_1x2_adds_up(paths) -> None
     assert by_key["home"].chance > by_key["away"].chance  # T19 is the strongest team, at home
 
 
-def test_the_cards_are_the_five_from_the_mockup(paths) -> None:
+def test_the_cards_are_the_five_from_the_mockup_plus_scores(paths) -> None:
     prediction = make(paths).predict("T19", "T00", TODAY)
     assert [card.title for card in prediction.cards] == [
-        "Match result", "Goals", "Halves", "Each team to score", "Handicap"]
+        "Match result", "Goals", "Halves", "Each team to score", "Handicap",
+        "Most likely scores"]
     assert all(card.why for card in prediction.cards)
 
 
@@ -162,3 +163,56 @@ def test_why_lines_quote_the_real_numbers(paths) -> None:
     assert any(f"{prediction.lam:.1f}" in r and f"{prediction.mu:.1f}" in r for r in reasons)
     assert any("T19 last 5" in r for r in reasons)
     assert any("before half-time" in r for r in reasons)
+
+
+def test_top_three_scores_come_from_the_same_grid_and_are_never_called_tested(paths) -> None:
+    write_settings(paths, verdicts={"1X2": BEATS, "over_2.5": BEATS})
+    predictor = make(paths)
+    prediction = predictor.predict("T19", "T00", TODAY)
+    grid = predictor.grid("T19", "T00", TODAY)
+    assert grid.sum() == pytest.approx(1)
+    scores = prediction.cards[-1].lines
+    assert len(scores) == 3
+    assert [s.chance for s in scores] == sorted((s.chance for s in scores), reverse=True)
+    assert scores[0].chance == pytest.approx(grid[:-1, :-1].max())
+    for line in scores:
+        home_goals, away_goals = line.key.removeprefix("score_").split("-")
+        assert line.chance == pytest.approx(grid[int(home_goals), int(away_goals)])
+        assert line.label == f"T19 {home_goals}-{away_goals} T00"
+        assert line.verdict == NOT_YET
+    assert any("exact score" in reason for reason in prediction.cards[-1].why)
+
+
+def test_head_to_head_lists_past_meetings_newest_first(paths, league) -> None:
+    h2h = make(paths).predict("T19", "T00", TODAY).h2h
+    met = league[league["home_team"].isin(["T19", "T00"]) & league["away_team"].isin(["T19", "T00"])]
+    met = met.sort_values("match_date", ascending=False)
+    assert len(met) == 4  # two seasons, home and away
+    assert [(m.match_date, m.home, m.away, m.home_goals, m.away_goals) for m in h2h.meetings] == [
+        (r.match_date, r.home_team, r.away_team, r.home_goals, r.away_goals)
+        for r in met.itertuples()]
+    t19 = sum((m.home == "T19" and m.home_goals > m.away_goals)
+              or (m.away == "T19" and m.away_goals > m.home_goals) for m in h2h.meetings)
+    draws = sum(m.home_goals == m.away_goals for m in h2h.meetings)
+    assert (h2h.home_wins, h2h.draws, h2h.away_wins) == (t19, draws, 4 - t19 - draws)
+    assert not h2h.few
+    assert h2h.summary.startswith(f"T19 {t19} win") and h2h.summary.endswith(f"T00 {4 - t19 - draws}")
+
+
+def test_head_to_head_only_knows_meetings_before_the_day(paths) -> None:
+    h2h = make(paths).predict("T19", "T00", date(2025, 8, 1)).h2h  # after season one only
+    assert len(h2h.meetings) == 2 and h2h.few
+    assert all(m.match_date < "2025-08-01" for m in h2h.meetings)
+
+
+def test_head_to_head_shows_at_most_six_meetings() -> None:
+    from fpred.predict import HeadToHead, Meeting
+    assert predict_module.H2H_MEETINGS == 6
+    one = Meeting("2026-01-01", "A", "B", 1, 0, "E0")
+    assert HeadToHead("A", "B", (one,)).summary == "A 1 win, 0 draws, B 0"
+    assert HeadToHead("B", "A", (one, one)).summary == "B 0 wins, 0 draws, A 2"
+
+
+def test_head_to_head_for_teams_that_never_met_is_empty(paths) -> None:
+    h2h = make(paths).predict("Promoted FC", "T00", TODAY).h2h
+    assert h2h.meetings == () and h2h.few

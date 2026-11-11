@@ -115,6 +115,7 @@ def _serve(paths: Paths, fetcher: Fetcher, server: Server, port: int,
     app = create_app(
         predictors={c: Predictor(paths.db, paths.goals_settings(c), c) for c in codes},
         fixtures=lambda: source.fetch_fixtures(codes), pin=pin, secret=secret,
+        owner_db=paths.owner_db,
         today=(lambda: today) if today else date.today)
     address = _lan_address()
     print(f"On this PC:    http://localhost:{port}")

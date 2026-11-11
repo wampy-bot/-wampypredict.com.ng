@@ -1,7 +1,10 @@
 import re
+import tempfile
 from datetime import date, datetime, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import numpy as np
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
@@ -22,6 +25,7 @@ FIXTURES = pd.DataFrame(
     [("E0", "2026-05-31", "2026-05-31T14:00:00Z", "T01", "T02"),   # yesterday: not shown
      ("E0", "2026-06-01", "2026-06-01T19:00:00Z", "T19", "T00"),
      ("E0", "2026-06-06", "2026-06-06T11:30:00Z", "T05", "T06"),
+     ("E0", "2026-06-06", "2026-06-06T16:30:00Z", "T09", "T10"),
      ("E0", "2026-06-07", None, EVIL, "T03"),                      # day 7, no kickoff time
      ("E0", "2026-06-08", "2026-06-08T14:00:00Z", "T07", "T08"),   # day 8: not shown
      ("E1", "2026-06-02", "2026-06-02T18:45:00Z", "Leeds", "Hull"),
@@ -44,6 +48,9 @@ class FakePredictor:
         return MatchPrediction(home, away, (Card("Match result", lines, ("a reason",)),),
                                (), 1.5, 1.0, True)
 
+    def grid(self, home: str, away: str, today: date) -> np.ndarray:
+        return np.array([[0.10, 0.10, 0.05], [0.15, 0.20, 0.05], [0.20, 0.10, 0.05]])
+
 
 class Clock:
     now = 1000.0
@@ -52,12 +59,14 @@ class Clock:
         return self.now
 
 
-def client_for(predictor=None, fixtures=lambda: FIXTURES, clock=None) -> TestClient:
+def client_for(predictor=None, fixtures=lambda: FIXTURES, clock=None, owner_db=None,
+               now=lambda: datetime(2026, 6, 1, 0, 0, tzinfo=timezone.utc)) -> TestClient:
     one = predictor or FakePredictor()
     app = create_app(predictors={code: one for code in ("E0", "SP1", "E1")}, fixtures=fixtures,
                      pin="4821",
                      secret="test-secret", today=lambda: TODAY, tz=ZoneInfo("Africa/Lagos"),
-                     clock=clock or Clock())
+                     clock=clock or Clock(), now=now,
+                     owner_db=owner_db or Path(tempfile.mkdtemp()) / "owner.db")
     return TestClient(app, follow_redirects=False)
 
 
@@ -102,7 +111,8 @@ def test_a_made_up_cookie_is_rejected() -> None:
 def test_a_cookie_signed_with_another_secret_is_rejected() -> None:
     cookie = logged_in().cookies.get("fpred_session")
     other = TestClient(create_app(predictors={"E0": FakePredictor()}, fixtures=lambda: FIXTURES, pin="4821",
-                                  secret="another-secret", today=lambda: TODAY),
+                                  secret="another-secret", today=lambda: TODAY,
+                                  owner_db=Path(tempfile.mkdtemp()) / "owner.db"),
                        follow_redirects=False)
     other.cookies.set("fpred_session", cookie)
     assert other.get("/").status_code == 303
@@ -240,7 +250,8 @@ def real_client(tmp_path_factory) -> TestClient:
 
 def test_real_match_page_labels_tested_and_untested_markets(real_client) -> None:
     html = real_client.get("/match/E0/T19/T00/2026-06-01").text
-    for title in ("Match result", "Goals", "Halves", "Each team to score", "Handicap"):
+    for title in ("Match result", "Goals", "Halves", "Each team to score", "Handicap",
+                  "Most likely scores", "Head-to-head"):
         assert title in html
     assert BEATS in html                 # 1X2 was tested
     assert html.count(NOT_YET) >= 15     # goals, halves, team to score, handicap, double chance

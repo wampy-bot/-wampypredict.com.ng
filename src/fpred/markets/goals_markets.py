@@ -50,6 +50,47 @@ def goal_markets(grid: np.ndarray) -> dict[str, float]:
     return markets
 
 
+def market_mask(key: str, shape: tuple[int, ...]) -> np.ndarray | None:
+    """Which cells of a score grid win the full-match market ``key``; None if it isn't one.
+
+    Lets several picks in one match be priced together: AND their masks, then sum the grid.
+    """
+    home = np.arange(shape[0])[:, None]
+    away = np.arange(shape[1])[None, :]
+    total = home + away
+    simple = {
+        "home": home > away, "draw": home == away, "away": home < away,
+        "1X": home >= away, "X2": home <= away, "12": home != away,
+        "over_1.5": total > 1.5, "under_1.5": total < 1.5,
+        "over_2.5": total > 2.5, "under_2.5": total < 2.5,
+        "btts_yes": (home > 0) & (away > 0), "btts_no": (home == 0) | (away == 0),
+        "home_over_0.5": home > 0, "away_over_0.5": away > 0,
+    }
+    mask = simple.get(key)
+    if mask is None:
+        for line in HANDICAP_LINES:
+            if key == f"home_ah_{line:+.1f}":
+                mask = home + line > away
+            elif key == f"away_ah_{line:+.1f}":
+                mask = away + line > home
+    if mask is None and key.startswith("score_"):
+        h, _, a = key.removeprefix("score_").partition("-")
+        if h.isdigit() and a.isdigit() and int(h) < shape[0] and int(a) < shape[1]:
+            mask = (home == int(h)) & (away == int(a))
+    return None if mask is None else np.broadcast_to(mask, shape)
+
+
+def top_scores(grid: np.ndarray, n: int = 3) -> list[tuple[int, int, float]]:
+    """The ``n`` most likely exact scores as (home goals, away goals, chance), likeliest first.
+
+    The grid's last row and column mean "that many or more", so they are not exact scores.
+    """
+    exact = grid[:-1, :-1]
+    order = np.argsort(exact, axis=None)[::-1][:n]
+    return [(int(i), int(j), float(exact[i, j]))
+            for i, j in zip(*np.unravel_index(order, exact.shape))]
+
+
 def half_markets(params: GoalsParams, home_team: str, away_team: str,
                  first_half_share: float) -> dict[str, float]:
     """Half-time result, goals in each half, "any half" over each line, and which half has more.
