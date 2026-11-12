@@ -170,9 +170,9 @@ def _tune(conn: sqlite3.Connection, paths: Paths, competition: str, test_seasons
     return 0
 
 
-def _daily(paths: Paths, fetcher: Fetcher, today: date) -> int:
+def _daily(paths: Paths, fetcher: Fetcher, today: date, now: datetime | None = None) -> int:
     source = FootballDataUK(RawStore(paths.raw), fetcher=fetcher, today=lambda: today)
-    summary = run_daily(paths, source, today, datetime.now(timezone.utc))
+    summary = run_daily(paths, source, today, now or datetime.now(timezone.utc))
     print(f"Results: {summary.new_results} new, {summary.updated_results} checked again.")
     for failure in summary.failed:
         print(f"  did not load: {failure}")
@@ -271,7 +271,7 @@ def _status(conn: sqlite3.Connection) -> int:
 
 def main(argv: list[str] | None = None, *, paths: Paths | None = None,
          fetcher: Fetcher | None = None, today: date | None = None,
-         server: Server | None = None) -> int:
+         server: Server | None = None, now: datetime | None = None) -> int:
     args = _parser().parse_args(argv)
     setup_logging()
     paths = paths or get_paths()
@@ -285,7 +285,7 @@ def main(argv: list[str] | None = None, *, paths: Paths | None = None,
             return _serve(paths, fetcher or http_get, server or _run_uvicorn, args.port, today)
         if args.command == "daily":
             conn.close()  # the job opens its own connections
-            return _daily(paths, fetcher or http_get, day)
+            return _daily(paths, fetcher or http_get, day, now)
         codes = competitions_for(getattr(args, "competition", "E0"))
         if args.command == "load-history":
             return max(_load_history(conn, paths, code, args.seasons, fetcher or http_get, day)

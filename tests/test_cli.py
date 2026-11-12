@@ -197,7 +197,8 @@ def test_daily_loads_results_freezes_the_week_and_says_so(tmp_path, capsys) -> N
                     "E0,12/11/2026,20:00,T01,T02\n").encode()
         raise SourceError("no such file")           # every season file fails to download
 
-    code = main(["daily"], paths=paths, fetcher=fetch, today=date(2026, 11, 10))
+    code = main(["daily"], paths=paths, fetcher=fetch, today=date(2026, 11, 10),
+                now=datetime(2026, 11, 10, 8, 0, tzinfo=timezone.utc))  # not the real clock
     out = capsys.readouterr().out
     assert code == 1                                # results did not refresh: say so, loudly
     assert "Results: 0 new" in out and "did not load" in out
