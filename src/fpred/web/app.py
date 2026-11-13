@@ -33,7 +33,13 @@ from fpred.db import owner as store
 from fpred.evaluate.report import BEATS, NOT_YET
 from fpred.leagues import LEAGUES
 from fpred.predict import Line, MatchPrediction
-from fpred.report_card import calibration, disagree_score, pretend_profit, versus_forebet
+from fpred.report_card import (
+    calibration,
+    disagree_score,
+    pretend_profit,
+    versus_forebet,
+    versus_markets,
+)
 from fpred.settle import MatchKey, Result
 from fpred.slip import LEVELS, Filters, Pick, parse_odds, slip_total, sort_slip
 from fpred.sources.base import SourceError
@@ -143,6 +149,15 @@ def forebet_chances(home: str, draw: str, away: str) -> tuple[float, float, floa
     if any(not 0 <= v <= 100 for v in values) or sum(values) <= 0:
         return None
     return tuple(v / 100 for v in values)  # type: ignore[return-value]
+
+
+def corners_line(text: str) -> float | None:
+    """A typed corners line, or None unless it is a half line (such as 9.5) from 0.5 to 30.5."""
+    try:
+        value = float(text.strip())
+    except ValueError:
+        return None
+    return value if 0 < value <= 30.5 and value * 2 % 2 == 1 else None
 
 
 def create_app(*, predictors: Mapping[str, PredictsMatches],
@@ -342,10 +357,13 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
             forebet = next((r for r in store.forebets(conn)
                             if (r["competition"], r["match_date"], r["home"], r["away"]) == this),
                            None)
+            forebet_more = {r["market"]: r for r in store.forebet_picks(conn)
+                            if (r["competition"], r["match_date"], r["home"], r["away"]) == this}
         return page("match.html", p=prediction, league=fixture["league"], m=fixture,
                     day=_day_heading(match_date), time=fixture["time"], starred=starred,
                     on_slip=on_slip, here=_match_path(competition, home, away, match_date),
-                    started=started, disagreed=disagreed, forebet=forebet)
+                    started=started, disagreed=disagreed, forebet=forebet,
+                    forebet_more=forebet_more)
 
     # --- slip ----------------------------------------------------------------------------
 
@@ -527,6 +545,36 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                                form.get("on") == "1", now())
         return back_to(form, fixture)
 
+    def more_forebet_picks(form: dict[str, str], fixture: dict) -> list[tuple]:
+        """Forebet's typed goals, both-teams-to-score and corners picks as (market, side, line,
+        the app's (chance of over or yes, label) right now). A side of None means "no pick"."""
+        code, home, away = fixture["competition"], fixture["home_team"], fixture["away_team"]
+        predictor = predictors[code]
+        try:
+            prediction = predictor.predict(home, away, today())
+        except ValueError:
+            prediction = None
+
+        def app_line(key: str) -> tuple[float, str] | None:
+            line = line_of(prediction, key)
+            return (line.chance, line.verdict) if line is not None else None
+
+        ou = form.get("ou", "")
+        btts = form.get("btts", "")
+        side, line = form.get("corners_side", ""), corners_line(form.get("corners_line", ""))
+        corners = None
+        if side in ("over", "under") and line is not None:
+            count_over = getattr(predictor, "count_over", None)
+            try:
+                corners = count_over(home, away, "corners", line, today()) if count_over else None
+            except ValueError:
+                corners = None
+        else:
+            side, line = None, None
+        return [("ou25", ou if ou in ("over", "under") else None, None, app_line("over_2.5")),
+                ("btts", btts if btts in ("yes", "no") else None, None, app_line("btts_yes")),
+                ("corners", side, line, corners)]
+
     @app.post("/forebet")
     async def forebet_entry(request: Request) -> Response:
         if not signed_in(request):
@@ -545,6 +593,13 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                     now())
             elif not pick:
                 store.delete_forebet(conn, *match)
+            for market, side, line, app in more_forebet_picks(form, fixture):
+                if side is None:
+                    store.delete_forebet_pick(conn, *match, market)
+                else:
+                    store.save_forebet_pick(conn, *match, fixture["kickoff_utc"], market, side,
+                                            line, app[0] if app else None,
+                                            app[1] if app else NOT_YET, now())
         return back_to(form, fixture)
 
     @app.get("/report")
@@ -554,9 +609,11 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         with owner() as conn:
             frozen_rows = store.frozen(conn)
             forebet_rows, flags = store.forebets(conn), store.disagrees(conn)
+            more_rows = store.forebet_picks(conn)
             typed_rows = store.typed_odds(conn)
             last_run = store.get_setting(conn, "daily_last_run")
-        dates = [r["match_date"] for group in (frozen_rows, forebet_rows, flags, typed_rows)
+        dates = [r["match_date"] for group in (frozen_rows, forebet_rows, flags, typed_rows,
+                                               more_rows)
                  for r in group]
         found = results(min(dates), max(dates)) if dates else {}
         frozen_matches = {(r["competition"], r["match_date"], r["home"], r["away"])
@@ -565,6 +622,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         return page(
             "report.html", nav="report", markets=calibration(frozen_rows, found),
             versus=versus_forebet(frozen_rows, forebet_rows, found),
+            versus_more=versus_markets(more_rows, found),
             calls=disagree_score(flags, found), profit=pretend_profit(typed_rows, found),
             frozen_matches=len(frozen_matches),
             waiting=sum(1 for m in frozen_matches if m not in found),

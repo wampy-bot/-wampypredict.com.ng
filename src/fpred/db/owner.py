@@ -46,6 +46,11 @@ CREATE TABLE IF NOT EXISTS forebet (
   kickoff_utc TEXT, pick TEXT NOT NULL, p_home REAL, p_draw REAL, p_away REAL,
   entered_utc TEXT NOT NULL,
   PRIMARY KEY (competition, match_date, home, away));
+CREATE TABLE IF NOT EXISTS forebet_picks (
+  competition TEXT NOT NULL, match_date TEXT NOT NULL, home TEXT NOT NULL, away TEXT NOT NULL,
+  kickoff_utc TEXT, market TEXT NOT NULL, side TEXT NOT NULL, line REAL,
+  app_chance REAL, verdict TEXT NOT NULL, entered_utc TEXT NOT NULL,
+  PRIMARY KEY (competition, match_date, home, away, market));
 CREATE TABLE IF NOT EXISTS disagree (
   competition TEXT NOT NULL, match_date TEXT NOT NULL, home TEXT NOT NULL, away TEXT NOT NULL,
   kickoff_utc TEXT, key TEXT NOT NULL, label TEXT NOT NULL, chance REAL NOT NULL,
@@ -223,6 +228,35 @@ def delete_forebet(conn: sqlite3.Connection, competition: str, match_date: str, 
 
 def forebets(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute("SELECT * FROM forebet ORDER BY match_date, home").fetchall()
+
+
+def save_forebet_pick(conn: sqlite3.Connection, competition: str, match_date: str, home: str,
+                      away: str, kickoff_utc: str | None, market: str, side: str,
+                      line: float | None, app_chance: float | None, verdict: str,
+                      now: datetime) -> None:
+    """One more Forebet pick the owner typed for a match: ``market`` is "ou25", "btts" or
+    "corners", ``side`` is over/under or yes/no, ``line`` is the corners line. ``app_chance``
+    is this app's chance of the over (or yes) side when the pick was typed, None if it had
+    none. Typing again replaces the pick."""
+    conn.execute(
+        "INSERT OR REPLACE INTO forebet_picks (competition, match_date, home, away, kickoff_utc, "
+        "market, side, line, app_chance, verdict, entered_utc) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (competition, match_date, home, away, kickoff_utc, market, side, line, app_chance,
+         verdict, _stamp(now)))
+    conn.commit()
+
+
+def delete_forebet_pick(conn: sqlite3.Connection, competition: str, match_date: str, home: str,
+                        away: str, market: str) -> None:
+    conn.execute(f"DELETE FROM forebet_picks WHERE {_MATCH} AND market = ?",
+                 (competition, match_date, home, away, market))
+    conn.commit()
+
+
+def forebet_picks(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM forebet_picks ORDER BY match_date, home, market").fetchall()
 
 
 def set_disagree(conn: sqlite3.Connection, competition: str, match_date: str, home: str,

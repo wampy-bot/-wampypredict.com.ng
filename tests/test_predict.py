@@ -351,3 +351,16 @@ def test_the_count_table_gives_the_same_chances_as_the_distribution_one_line_at_
             assert len(fast) == len(slow)
             for a, b in zip(fast, slow):
                 assert a == pytest.approx(b)
+
+
+def test_count_over_gives_the_chance_at_any_line_and_matches_the_card(stat_paths) -> None:
+    predictor = make_counts(stat_paths)
+    corners = card(predictor.predict("T10", "T09", TODAY), "Corners")
+    shown = next(l for l in corners.lines if "_over_" in l.key)
+    number = float(shown.key.rsplit("_", 1)[1])
+    chance, verdict = predictor.count_over("T10", "T09", "corners", number, TODAY)
+    assert chance == pytest.approx(shown.chance) and verdict == shown.verdict
+    lower, _ = predictor.count_over("T10", "T09", "corners", number - 2, TODAY)
+    assert lower > chance                                   # a lower line is easier to beat
+    assert predictor.count_over("T10", "T09", "corners", 500.5, TODAY) is None
+    assert predictor.count_over("T10", "T09", "woodwork", 0.5, TODAY) is None

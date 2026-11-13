@@ -422,6 +422,16 @@ Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
    - Pretend profit and loss: 1 unit on each typed-odds line that was flagged as value, using
      the odds and the chance at the time they were typed.
    Nothing can be entered after kickoff, so no part of the card can be filled in with hindsight.
+   **Added** 2026-11-13 **(owner)**: the same Forebet form also takes Forebet's over/under 2.5
+   goals pick, its both-teams-to-score pick, and its corners pick (over or under, with the line,
+   a half line such as 9.5). The owner types them; nothing is ever fetched from Forebet. Each is
+   optional and a blank removes it. The Report page shows one card per market: how often the
+   app's side happened, how often Forebet's did, and who was right on the matches where they
+   disagreed, with "too few" under 30 matches. The app's side is the one it gave 50% or more
+   when the pick was typed (stored with the pick, in `forebet_picks`), not the frozen copy,
+   because a frozen copy only holds the ladder's corner lines and Forebet's line can be any
+   line **(design call)**. A pick typed where the app has no chance for that market is kept
+   but left out of the comparison. Corners are scored only where the corner count is stored.
    The data-status screen (10.1, screen 5) is not built; the Report page shows only when the
    daily update last ran.
 7. The other 21 tier-1 divisions.

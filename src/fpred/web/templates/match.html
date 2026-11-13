@@ -83,12 +83,16 @@
   </ul>
 </section>
 {% endfor %}
-{% if not started or forebet %}
+{% if not started or forebet or forebet_more %}
 <section class="card">
   <h3>What does Forebet say?</h3>
   <p class="sub">Read it on Forebet and type it here before kickoff. The report card then scores
-    Forebet and this app on the same matches.{% if forebet %} Saved: Forebet picks
-    {{ {"1": p.home, "X": "the draw", "2": p.away}[forebet.pick] }}.{% endif %}</p>
+    Forebet and this app on the same matches. You type it yourself: it is never fetched from
+    Forebet.{% if forebet %} Saved: Forebet picks
+    {{ {"1": p.home, "X": "the draw", "2": p.away}[forebet.pick] }}.{% endif %}
+    {% if forebet_more %}Also saved:
+    {% for market, r in forebet_more.items() %}{% if market == "ou25" %}{{ r.side }} 2.5 goals{% elif market == "btts" %}both teams to score: {{ r.side }}{% else %}{{ r.side }} {{ "%g"|format(r.line) }} corners{% endif %}{{ "." if loop.last else ";" }}
+    {% endfor %}{% endif %}</p>
   {% if not started %}
   <form method="post" action="/forebet">
     <input type="hidden" name="competition" value="{{ m.competition }}">
@@ -109,7 +113,30 @@
                value="{{ (forebet[name] * 100)|round|int if forebet and forebet[name] is not none else '' }}"></label>
       {% endfor %}
     </div>
-    <button type="submit">Save Forebet's pick</button>
+    {% set more = forebet_more %}
+    <label for="fb_ou">Forebet on goals</label>
+    <select id="fb_ou" name="ou">
+      {% for value, text in (("", "No entry"), ("over", "Over 2.5 goals"), ("under", "Under 2.5 goals")) %}
+      <option value="{{ value }}"{% if more.ou25 and more.ou25.side == value %} selected{% endif %}>{{ text }}</option>
+      {% endfor %}
+    </select>
+    <label for="fb_btts">Forebet on both teams to score</label>
+    <select id="fb_btts" name="btts">
+      {% for value, text in (("", "No entry"), ("yes", "Yes"), ("no", "No")) %}
+      <option value="{{ value }}"{% if more.btts and more.btts.side == value %} selected{% endif %}>{{ text }}</option>
+      {% endfor %}
+    </select>
+    <label for="fb_corners">Forebet on corners (side, and a half line such as 9.5)</label>
+    <div class="row3">
+      <select id="fb_corners" name="corners_side">
+        {% for value, text in (("", "No entry"), ("over", "Over"), ("under", "Under")) %}
+        <option value="{{ value }}"{% if more.corners and more.corners.side == value %} selected{% endif %}>{{ text }}</option>
+        {% endfor %}
+      </select>
+      <input class="small" name="corners_line" inputmode="decimal" placeholder="9.5" aria-label="Corners line"
+             value="{{ '%g'|format(more.corners.line) if more.corners else '' }}">
+    </div>
+    <button type="submit">Save Forebet's picks</button>
   </form>
   {% endif %}
 </section>

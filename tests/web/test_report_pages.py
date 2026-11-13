@@ -127,3 +127,85 @@ def test_the_report_card_waits_for_results(tmp_path) -> None:
     assert "Nothing has been settled yet" in html
     assert "1 match frozen and waiting for its result" in html
     assert "1 waiting" in html
+
+
+# --- Forebet's other picks: over/under 2.5, both teams to score, corners ---------------------
+
+def extra(owner):
+    from fpred.db.owner import forebet_picks
+    return {r["market"]: (r["side"], r["line"], r["app_chance"]) for r in rows(owner, forebet_picks)}
+
+
+class WithGoals(FakePredictor):
+    """Adds goal lines and a corner chance, so the app has a view to compare."""
+
+    def predict(self, home, away, today):
+        from fpred.predict import Card, Line, MatchPrediction
+        base = super().predict(home, away, today)
+        goals = Card("Goals", (Line("over_2.5", "Over 2.5 goals", 0.6, BEATS),
+                               Line("btts_yes", "Both teams score: yes", 0.4, BEATS)), ("why",))
+        return MatchPrediction(home, away, (*base.cards, goals), (), 1.5, 1.0, True)
+
+    def count_over(self, home, away, stat, line, today):
+        return (0.3, BEATS) if stat == "corners" else None
+
+
+def test_the_forebet_form_takes_goals_btts_and_corners_picks(tmp_path) -> None:
+    owner = tmp_path / "owner.db"
+    client = logged_in(owner_db=owner, predictor=WithGoals())
+    html = client.get(MATCH).text
+    for name in ('name="ou"', 'name="btts"', 'name="corners_side"', 'name="corners_line"'):
+        assert name in html, name
+    assert "never fetched" in html
+    client.post("/forebet", data={**T19, "pick": "", "ou": "under", "btts": "yes",
+                                  "corners_side": "over", "corners_line": "9.5"})
+    assert extra(owner) == {"ou25": ("under", None, 0.6), "btts": ("yes", None, 0.4),
+                            "corners": ("over", 9.5, 0.3)}
+    assert rows(owner, forebets) == []                       # no 1X2 pick was typed
+    html = client.get(MATCH).text
+    assert 'value="9.5"' in html and html.count("selected") >= 3
+    assert "under 2.5 goals" in html and "over 9.5 corners" in html
+    # blank = remove that pick; a corners pick needs a half line
+    client.post("/forebet", data={**T19, "pick": "1", "ou": "", "btts": "no",
+                                  "corners_side": "over", "corners_line": "9"})
+    assert extra(owner) == {"btts": ("no", None, 0.4)}
+    assert [r["pick"] for r in rows(owner, forebets)] == ["1"]
+    client.post("/forebet", data={**T19, "pick": "1", "ou": "sideways", "btts": "maybe",
+                                  "corners_side": "under", "corners_line": "abc"})
+    assert extra(owner) == {}                                # nonsense is not a pick
+
+
+def test_other_forebet_picks_are_refused_after_kickoff(tmp_path) -> None:
+    owner = tmp_path / "owner.db"
+    late = logged_in(owner_db=owner, predictor=WithGoals(), now=LATE)
+    assert late.post("/forebet", data={**T19, "ou": "over"}).status_code == 404
+    assert extra(owner) == {}
+
+
+def test_a_pick_is_kept_even_when_the_app_has_no_chance_for_it(tmp_path) -> None:
+    owner = tmp_path / "owner.db"
+    client = logged_in(owner_db=owner)                       # plain predictor: 1X2 only
+    client.post("/forebet", data={**T19, "ou": "over", "corners_side": "under",
+                                  "corners_line": "10.5"})
+    assert extra(owner) == {"ou25": ("over", None, None), "corners": ("under", 10.5, None)}
+
+
+def test_the_report_compares_each_forebet_market(tmp_path) -> None:
+    owner = tmp_path / "owner.db"
+    early = lambda: datetime(2026, 6, 1, 9, 0, tzinfo=timezone.utc)  # noqa: E731
+    played = {KEY: Result(2, 1, 1, 1, {"corners": 11})}
+    client = logged_in(owner_db=owner, predictor=WithGoals(), now=early,
+                       results=lambda first, last: played)
+    client.post("/forebet", data={**T19, "pick": "", "ou": "under", "btts": "yes",
+                                  "corners_side": "over", "corners_line": "9.5"})
+    html = client.get("/report").text
+    goals = html[html.index("Over or under 2.5 goals"):html.index("Both teams to score")]
+    assert "App right: 1 of 1" in goals and "Forebet right: 0 of 1" in goals
+    btts = html[html.index("Both teams to score"):html.index("<h3>Corners")]
+    assert "App right: 0 of 1" in btts and "Forebet right: 1 of 1" in btts
+    corners = html[html.index("<h3>Corners"):]
+    assert "App right: 0 of 1" in corners and "Forebet right: 1 of 1" in corners
+    assert "disagreed on 1" in goals and "too few" in html.lower()
+    assert "sure" not in html.lower() and "100%" not in html
+    nothing = logged_in(owner_db=tmp_path / "o2.db").get("/report").text
+    assert "Over or under 2.5 goals" not in nothing

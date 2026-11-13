@@ -62,6 +62,33 @@
   {% endif %}
 </section>
 
+{% for v in versus_more %}
+<section class="card">
+  <h3>{{ v.title }}</h3>
+  {% if v.matches %}
+  <div class="line first"><span class="what">App right: {{ v.app_hits }} of {{ v.matches }}</span>
+    <span class="odds">the side it leaned to happened</span></div>
+  <div class="line"><span class="what">Forebet right: {{ v.forebet_hits }} of {{ v.matches }}</span>
+    <span class="odds">the pick you typed happened</span></div>
+  <p class="sub">They disagreed on {{ v.differed }}{% if v.differed %}: the app was right on
+    {{ v.app_when_differed }}, Forebet on {{ v.forebet_when_differed }}{% endif %}.
+    {% if v.verdict %}The app's label for this market: {{ v.verdict }}.{% endif %}</p>
+  {% if v.few %}<p class="sub">Too few matches to say who is better ({{ v.matches }}; wait for at least 30).</p>{% endif %}
+  {% else %}
+  <p class="sub">No played match can be compared yet.</p>
+  {% endif %}
+  {% if v.waiting or v.no_view %}
+  <p class="sub">{{ v.waiting }} waiting for a result{% if v.market == "corners" %} (or the
+    corner count was not recorded){% endif %}{% if v.no_view %}; {{ v.no_view }} left out because
+    the app had no chance for it when you typed the pick{% endif %}.</p>
+  {% endif %}
+</section>
+{% endfor %}
+{% if versus_more %}
+<p class="sub">For these, the app's side is the one it gave 50% or more when you typed
+  Forebet's pick. Corners use the line you typed.</p>
+{% endif %}
+
 <h2>Your "I disagree" calls</h2>
 <section class="card">
   {% if not calls.calls %}

@@ -320,6 +320,17 @@ class Predictor:
         """The match's score grid (rows home goals, columns away goals), as of ``today``."""
         return score_grid(self._model_for(today).params, home, away)
 
+    def count_over(self, home: str, away: str, stat: str, line: float,
+                   today: date) -> tuple[float, str] | None:
+        """The chance that the match total of ``stat`` (say "corners") goes over ``line``, with
+        that market's label; None if the count is not modelled or the line is out of range."""
+        model = self._model_for(today)
+        counts = model.counts.get(stat)
+        if counts is None or not 0 <= line < _Table._LINES:
+            return None
+        chance = _Table(counts.dist(home, away)).over(line)
+        return chance, count_verdict(model.count_settings, f"{stat}_over_{line}")
+
     def predict(self, home: str, away: str, today: date) -> MatchPrediction:
         """Every card for ``home`` v ``away``, using only matches before ``today``."""
         model = self._model_for(today)

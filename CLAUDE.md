@@ -55,6 +55,7 @@ Personal app that turns free football data into honest match probabilities. Desi
 - Count markets get one verdict per statistic and league (`judge_stats` in
   `src/fpred/evaluate/counts.py`), never one per line; bump `COUNT_MODEL_VERSION` there whenever
   `src/fpred/models/counts.py` changes. Woodwork has no data, so it shows no number.
+- Forebet's picks are typed by the owner on the match page. Never fetch or scrape Forebet.
 - Forebet picks, "I disagree" flags and typed odds are accepted only before kickoff
   (`open_fixture` in `src/fpred/web/app.py`); keep it that way or the report card can be gamed.
 - Page tests assert that "100%", "sure" and (on the slip) "safe" never appear in the HTML,
