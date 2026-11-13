@@ -554,6 +554,9 @@ Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
    over 2.5 is tested in Spain, Germany and France but not in England, Italy, the Netherlands or
    Portugal. The Championship is the weakest: its 1X2 edge is about a quarter of the Premier
    League's. See `reports/tuning_<code>.md`. The remaining tier-1 divisions are not built.
+   **Extended** 2026-11-13 **(owner, through another session)**: Belgium B1, Turkey T1,
+   Greece G1 and Scotland SC0 (section 10.8), each tuned on its own; the first eight
+   leagues' settings files were checked unchanged (same SHA-256 before and after).
 7b. Slip filters, match extras and favourites (section 10.5) **(owner, 2026-11-10)**: slip builder
    with confidence level, odds-range and home/away filters, pinned bankers and a "removed games"
    list with reasons; head-to-head and top 3 exact scores on the match page; favourite teams shown
