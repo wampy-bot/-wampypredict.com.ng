@@ -419,6 +419,30 @@ Built notes for 8b (design calls unless marked):
 - Every league page counts only games before today, the same rule as the model.
 - The icon is drawn in code (green tile, white ball); manifest and icons need no PIN.
 
+### 10.8 Four more leagues: Belgium, Turkey, Greece, Scotland (owner, 2026-11-13)
+
+Requested through another Claude session on the owner's behalf. Belgium Pro League (B1),
+Turkey Super Lig (T1), Greece Super League (G1) and Scotland Premiership (SC0), from
+football-data.co.uk only, handled exactly like the other eight: ten seasons of history, the
+current season, fixtures, the daily update and frozen predictions. Each is tuned on its own
+(goals model and count markets, settings chosen on 2020-21..2022-23, judged on 2023-24..
+2026-27); the eight existing leagues' settings files are left untouched.
+
+Columns checked (share of matches with the value for both teams, 2020-21 onward): goals,
+half-time goals, shots, shots on target, fouls, corners, yellow and red cards are recorded for
+99-100% of matches in all four (Turkey 2022-23: 92%). Only Scotland names the referee, so
+Scotland joins England on the referee page and the match page's referee box; referees are kept
+apart by country. A guard hides any count market whose statistic a league's files record for
+under 90% of its last three years of matches, and the match page says so ("No number: ...");
+no league needs it today. Scotland's table notes the split after 33 games.
+
+Verdicts on the test seasons ("tested" = beats guessing; everything else "not reliable yet"):
+
+| League | Goals model: tested markets | Count markets tested |
+|---|---|---|
+| Belgium (B1) | match result, half-time result, each team to score | none |
+| Turkey (T1) | match result, half-time result, over 1.5, over 2.5, each team to score, each team 3+ in either half | none |
+
 ## 11. Build order (design call)
 
 Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
