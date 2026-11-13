@@ -169,10 +169,12 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                now: Callable[[], datetime] = _utc_now,
                results: Callable[[str, str], Mapping[MatchKey, Result]] = _no_results,
                book_odds: Callable[[], Mapping] = _no_odds,
-               football_db: Path | None = None) -> FastAPI:
+               football_db: Path | None = None,
+               referees: Callable[[], Mapping] = _no_odds) -> FastAPI:
     """One predictor per league code. ``fixtures`` returns upcoming matches
     (``FIXTURE_COLUMNS``); ``owner_db`` holds favourites, the slip, frozen predictions and what
     the owner typed; ``results(first, last)`` gives the stored results between two dates;
+    ``referees()`` gives the referee named for upcoming matches, by (league, date, home, away);
     ``book_odds()`` gives bookmaker odds listed with the fixtures, by (league, date, home, away)
     then line key; ``football_db`` is the results database, for the analysis tools;
     ``tz=None`` = the PC's zone.
@@ -362,7 +364,15 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                            None)
             forebet_more = {r["market"]: r for r in store.forebet_picks(conn)
                             if (r["competition"], r["match_date"], r["home"], r["away"]) == this}
+        referee_name = referees().get((competition, match_date, home, away))
+        referee = None
+        if referee_name:
+            found = research.get(today()) if research is not None else None
+            referee = {"name": referee_name,
+                       "stats": found.referee(referee_name) if found else None,
+                       "average": found.referee_average(competition) if found else None}
         return page("match.html", p=prediction, league=fixture["league"], m=fixture,
+                    referee=referee,
                     day=_day_heading(match_date), time=fixture["time"], starred=starred,
                     on_slip=on_slip, here=_match_path(competition, home, away, match_date),
                     started=started, disagreed=disagreed, forebet=forebet,

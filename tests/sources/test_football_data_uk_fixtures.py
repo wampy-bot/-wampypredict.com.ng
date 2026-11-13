@@ -147,3 +147,14 @@ def test_stored_fixture_odds_are_read_without_another_download(tmp_path) -> None
     src.fetch_fixtures("E0")
     assert src.fixture_odds("E0")[("E0", "2026-11-14", "Arsenal", "Chelsea")]["home"] == 1.9
     assert len(fetch.calls) == 1
+
+
+def test_fixture_referees_are_read_where_the_file_names_one(tmp_path) -> None:
+    from fpred.sources.football_data_uk import parse_fixture_referees
+    assert parse_fixture_referees(FIXTURES.encode(), ("E0", "D1")) == {
+        ("E0", "2026-11-14", "Arsenal", "Chelsea"): "M Oliver"}
+    src, fetch, _ = make(tmp_path)
+    assert src.fixture_referees("E0") == {}                     # nothing stored yet
+    src.fetch_fixtures("E0")
+    assert src.fixture_referees("E0") == {("E0", "2026-11-14", "Arsenal", "Chelsea"): "M Oliver"}
+    assert len(fetch.calls) == 1

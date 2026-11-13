@@ -141,6 +141,28 @@
   {% endif %}
 </section>
 {% endif %}
+{% if referee %}
+<section class="card">
+  <h3>Referee: {{ referee.name }}</h3>
+  {% set r, avg = referee.stats, referee.average %}
+  {% if not r %}
+  <p class="sub">No stored games for this referee in the last 3 seasons.</p>
+  {% else %}
+  <p class="sub">{{ r.games }} games in the last 3 seasons ({{ r.competitions|join(", ") }}),
+    both teams together.{% if r.games < 10 %} Few games: these numbers are rough.{% endif %}</p>
+  <table class="cal">
+    <tr><th></th><th>{{ referee.name }}</th><th>League average</th></tr>
+    {% for field, text, fmt in (("yellows", "Yellow cards a game", "%.1f"), ("reds", "Red cards a game", "%.2f"), ("fouls", "Fouls a game", "%.1f")) %}
+    <tr><td>{{ text }}</td><td>{{ fmt|format(r[field]) if r[field] is not none else "–" }}</td>
+      <td>{{ fmt|format(avg[field]) if avg and avg[field] is not none else "–" }}</td></tr>
+    {% endfor %}
+    <tr><td>Home wins</td><td>{{ (r.home_wins * 100)|round|int }} in 100</td>
+      <td>{{ (avg.home_wins * 100)|round|int if avg else "–" }}{% if avg %} in 100{% endif %}</td></tr>
+  </table>
+  {% endif %}
+  <p class="why">Past games, not a prediction. The model's card chances do not use the referee.</p>
+</section>
+{% endif %}
 {% if p.h2h %}
 <section class="card">
   <h3>Head-to-head</h3>

@@ -176,3 +176,29 @@ def test_the_league_page_has_a_streaks_tab(tmp_path, football_db) -> None:
     assert 'aria-current="page">Streaks' in html
     assert re.findall(r'<td class="len">(\d+)</td>', html)
     assert 'href="/streaks?league=E0"' in html
+
+
+# --- part 4: referees ------------------------------------------------------------------------------
+
+def test_the_referees_page_is_england_only_and_says_so(tmp_path, football_db) -> None:
+    c = client(tmp_path, football_db)
+    assert 'href="/referees"' in body(c.get("/leagues").text)
+    html = body(c.get("/referees").text)
+    assert "A Ref" in html and "B Ref" in html
+    assert "only the Premier League and Championship" in html
+    for header in ("Games", "Yellows", "Reds", "Fouls", "Home wins"):
+        assert header in html, header
+    assert re.search(r"A Ref</td>\s*<td>E0</td>\s*<td>\d+</td>", html)
+    assert "B Ref" not in body(c.get("/referees?league=E1").text)
+    assert client_for().get("/referees").headers["location"] == "/login"
+
+
+def test_the_match_page_shows_the_named_referees_numbers(tmp_path, football_db) -> None:
+    named = {("E0", "2026-06-01", "T19", "T00"): "A Ref", ("E0", "2026-06-06", "T05", "T06"): "New Ref"}
+    c = client(tmp_path, football_db, referees=lambda: named)
+    card = body(c.get("/match/E0/T19/T00/2026-06-01").text)
+    card = card[card.index("Referee: A Ref"):]
+    card = card[:card.index("</section>")]
+    assert "games" in card and "Yellow cards a game" in card and "League average" in card
+    assert "No stored games" in body(c.get("/match/E0/T05/T06/2026-06-06").text)
+    assert "Referee:" not in body(c.get("/match/E0/T09/T10/2026-06-06").text)   # none named

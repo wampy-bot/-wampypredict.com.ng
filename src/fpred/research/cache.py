@@ -17,6 +17,8 @@ import pandas as pd
 
 from fpred.db.connection import connect
 from fpred.research.data import WINDOWS, load_matches, team_rows
+from fpred.research.referees import REFEREE_LEAGUES, RefereeStats, english, referee_table, \
+    summarise
 from fpred.research.streaks import Streak, active_streaks
 from fpred.research.tables import TableRow, TeamStats, league_table, team_stats
 
@@ -86,6 +88,27 @@ class Research:
         key = ("streaks", tuple(competitions), venue)
         return self.memo(key, lambda: active_streaks(self.all_season_rows(competitions), venue,
                                                      min_length=1))
+
+    def seasons_now(self) -> set[str]:
+        return {s for code in REFEREE_LEAGUES if (s := self.season(code)) is not None}
+
+    def referees(self, competitions: Sequence[str] = REFEREE_LEAGUES,
+                 window: str = "3y") -> list[RefereeStats]:
+        """``window`` "season" = this season only; "3y" = every stored season loaded (about
+        three)."""
+        seasons = self.seasons_now() if window == "season" else None
+        return self.memo(("referees", tuple(competitions), window),
+                         lambda: referee_table(self.matches, competitions, seasons))
+
+    def referee(self, name: str) -> RefereeStats | None:
+        return next((r for r in self.referees() if r.name == name), None)
+
+    def referee_average(self, competition: str) -> RefereeStats | None:
+        """Every English game of this league in the loaded seasons, as one line."""
+        def work() -> RefereeStats | None:
+            games = english(self.matches, (competition,))
+            return summarise("League average", games) if len(games) else None
+        return self.memo(("referee average", competition), work)
 
 
 class ResearchCache:

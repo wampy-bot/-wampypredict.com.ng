@@ -19,6 +19,7 @@ from fpred.leagues import LEAGUES
 from fpred.predict import MatchPrediction
 from fpred.research.cache import Research
 from fpred.research.data import VENUES, WINDOW_NAMES
+from fpred.research.referees import REFEREE_LEAGUES
 from fpred.research.streaks import STREAKS, Streak
 from fpred.research.tables import sort_stats
 from fpred.sources.base import SourceError
@@ -58,6 +59,10 @@ RESEARCH_TABLES: dict[str, tuple[str, str, tuple[tuple[str, str, str], ...]]] = 
         ("reds_for", "Reds", "rate2"), ("fouls_for", "Fouls", "rate"),
         ("cards_total", "Cards in game", "rate"))),
 }
+REFEREE_WINDOWS: dict[str, str] = {"3y": "Last 3 seasons", "season": "This season"}
+REFEREE_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("games", "Games", "int"), ("yellows", "Yellows", "rate"), ("reds", "Reds", "rate2"),
+    ("fouls", "Fouls", "rate"), ("home_wins", "Home wins", "share"))
 _NO_DATA = ("This needs the results database on the PC, and it was not found or has no matches "
             "for this league. Run: uv run fpred load-history")
 
@@ -150,6 +155,29 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
                     venues=STREAK_VENUES, minimum=minimum, lengths=STREAK_LENGTHS,
                     link=link_maker("/streaks", current), no_data=_NO_DATA,
                     capped=len(rows) >= MAX_STREAK_ROWS)
+
+    @app.get("/referees")
+    def referees(request: Request) -> Response:
+        if not ctx.signed_in(request):
+            return go("/login")
+        q = request.query_params
+        league_code = q.get("league") if q.get("league") in REFEREE_LEAGUES else "all"
+        window = q.get("window") if q.get("window") in REFEREE_WINDOWS else "3y"
+        fields = {field for field, _, _ in REFEREE_COLUMNS}
+        sort = q.get("sort") if q.get("sort") in fields else "games"
+        order = "asc" if q.get("order") == "asc" else "desc"
+        current = {"league": league_code, "window": window, "sort": sort, "order": order}
+        found = research()
+        rows = []
+        if found is not None:
+            codes = REFEREE_LEAGUES if league_code == "all" else (league_code,)
+            rows = sorted(found.referees(codes, window), key=lambda r: r.name)
+            rows.sort(key=lambda r: getattr(r, sort) if getattr(r, sort) is not None else -1,
+                      reverse=order == "desc")
+        return page("referees.html", nav="leagues", ready=found is not None, rows=rows,
+                    league=league_code, leagues={c: LEAGUES[c] for c in REFEREE_LEAGUES},
+                    window=window, windows=REFEREE_WINDOWS, columns=REFEREE_COLUMNS, sort=sort,
+                    order=order, link=link_maker("/referees", current), no_data=_NO_DATA)
 
     @app.get("/leagues")
     def leagues(request: Request) -> Response:

@@ -261,6 +261,27 @@ def parse_fixture_odds(content: bytes, competitions: str | Iterable[str]
     return out
 
 
+def parse_fixture_referees(content: bytes, competitions: str | Iterable[str]
+                           ) -> dict[tuple[str, str, str, str], str]:
+    """The referee named for upcoming matches, by (division, date, home, away). Most rows name
+    none until shortly before the game; those are left out."""
+    wanted = {competitions} if isinstance(competitions, str) else set(competitions)
+    try:
+        raw = pd.read_csv(io.StringIO(_decode(content)), dtype=str)
+    except (pd.errors.ParserError, pd.errors.EmptyDataError) as exc:
+        raise SourceError(f"not a football-data.co.uk fixtures file: {exc}") from exc
+    if "Referee" not in raw.columns or any(c not in raw.columns for c in _FIXTURE_REQUIRED):
+        return {}
+    raw = raw[raw["Div"].str.strip().isin(wanted) & raw["HomeTeam"].notna()
+              & raw["AwayTeam"].notna() & raw["Referee"].notna()].reset_index(drop=True)
+    raw = raw[raw["Referee"].str.strip() != ""].reset_index(drop=True)
+    if raw.empty:
+        return {}
+    days = _parse_dates(raw["Date"]).dt.strftime("%Y-%m-%d")
+    return {(row["Div"].strip(), days[i], row["HomeTeam"].strip(), row["AwayTeam"].strip()):
+            row["Referee"].strip() for i, row in raw.iterrows()}
+
+
 def _utc_today() -> date:
     return datetime.now(timezone.utc).date()
 
@@ -349,6 +370,18 @@ class FootballDataUK:
             return parse_fixture_odds(self._raw.read(SOURCE_NAME, FIXTURES_NAME), competition)
         except SourceError as exc:
             log.warning("stored %s has no readable odds (%s)", FIXTURES_NAME, exc)
+            return {}
+
+    def fixture_referees(self, competition: str | Iterable[str]
+                         ) -> dict[tuple[str, str, str, str], str]:
+        """Referees named in the stored fixtures file (never a download); empty if none."""
+        if not self._raw.has(SOURCE_NAME, FIXTURES_NAME):
+            return {}
+        try:
+            return parse_fixture_referees(self._raw.read(SOURCE_NAME, FIXTURES_NAME),
+                                          competition)
+        except SourceError as exc:
+            log.warning("stored %s has no readable referees (%s)", FIXTURES_NAME, exc)
             return {}
 
     def fetch_fixtures(self, competition: str | Iterable[str]) -> pd.DataFrame:

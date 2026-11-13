@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Referees{% endblock %}
+{% macro cell(value, kind) %}{% if value is none %}–{% elif kind == "share" %}{{ (value * 100)|round|int }}{% elif kind == "rate" %}{{ "%.1f"|format(value) }}{% elif kind == "rate2" %}{{ "%.2f"|format(value) }}{% else %}{{ value }}{% endif %}{% endmacro %}
+{% block body %}
+<a class="back" href="/leagues">‹ Leagues</a>
+<h1>Referees</h1>
+<p class="note">England only: only the Premier League and Championship files name the referee,
+  so the other six leagues have no referee numbers.</p>
+<nav class="chips" aria-label="League">
+  <a href="{{ link(league='all') }}"{% if league == "all" %} class="on" aria-current="page"{% endif %}>Both</a>
+  {% for code, text in leagues.items() %}
+  <a href="{{ link(league=code) }}"{% if code == league %} class="on" aria-current="page"{% endif %}>{{ text }}</a>
+  {% endfor %}
+</nav>
+<nav class="chips" aria-label="Seasons">
+  {% for id, text in windows.items() %}
+  <a href="{{ link(window=id) }}"{% if id == window %} class="on" aria-current="page"{% endif %}>{{ text }}</a>
+  {% endfor %}
+</nav>
+{% if not ready %}
+<p class="card">{{ no_data }}</p>
+{% elif not rows %}
+<p class="card">No referee is named in the stored results for this choice.</p>
+{% else %}
+<div class="card scroll">
+<table class="data">
+  <tr><th class="team">Referee</th><th>League</th>
+    {% for field, header, kind in columns %}
+    <th><a href="{{ link(sort=field, order='asc' if sort == field and order == 'desc' else 'desc') }}">{{ header }}{% if kind == "share" %} %{% endif %}{% if sort == field %}{{ " ▾" if order == "desc" else " ▴" }}{% endif %}</a></th>
+    {% endfor %}</tr>
+  {% for r in rows %}
+  <tr><td class="team">{{ r.name }}</td><td>{{ r.competitions|join(" ") }}</td>
+    {% for field, header, kind in columns %}<td>{{ cell(r[field], kind) }}</td>{% endfor %}</tr>
+  {% endfor %}
+</table>
+</div>
+{% endif %}
+<p class="sub">Yellows, reds and fouls are both teams together, per game; home wins is the share
+  of the referee's games the home team won. Past games, not predictions, and a referee with few
+  games proves very little.</p>
+{% endblock %}
