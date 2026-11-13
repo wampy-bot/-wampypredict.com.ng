@@ -8,6 +8,14 @@ def test_every_league_has_its_own_drawn_flag_and_nothing_is_fetched() -> None:
         assert svg.startswith('<svg class="flag"') and "<rect" in svg, code
         assert "http" not in svg and "href" not in svg, code
     assert drawn["E0"] == drawn["E1"]                          # both English
-    assert len(set(drawn.values())) == 7
+    assert len(set(drawn.values())) == 11
     assert 'aria-label="Spain"' in drawn["SP1"]
+    for code, country in (("B1", "Belgium"), ("T1", "Turkey"), ("G1", "Greece"),
+                          ("SC0", "Scotland")):
+        assert f'aria-label="{country}"' in drawn[code], code
     assert str(flag("XX9")) == ""
+
+
+def test_the_four_added_leagues_come_after_the_first_eight() -> None:
+    assert list(LEAGUES)[8:] == ["B1", "T1", "G1", "SC0"]
+    assert LEAGUES["SC0"] == "Scotland: Premiership" and LEAGUES["T1"] == "Turkey: Super Lig"

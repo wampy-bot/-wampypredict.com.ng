@@ -58,7 +58,7 @@ def test_the_cards_are_the_five_from_the_mockup_plus_scores(paths) -> None:
     prediction = make(paths).predict("T19", "T00", TODAY)
     assert [card.title for card in prediction.cards] == [
         "Match result", "Goals", "Halves", "Each team to score", "Handicap",
-        "Most likely scores", "Woodwork"]
+        "Most likely scores", "Not recorded", "Woodwork"]   # the toy files have no counts
     assert all(card.why for card in prediction.cards)
 
 
@@ -333,8 +333,27 @@ def test_counts_use_only_matches_before_today(stat_paths) -> None:
 
 
 def test_no_count_cards_without_count_data(paths) -> None:
-    titles = [c.title for c in make(paths).predict("T19", "T00", TODAY).cards]
-    assert titles[6:] == ["Woodwork"]
+    cards = make(paths).predict("T19", "T00", TODAY).cards
+    assert [c.title for c in cards][6:] == ["Not recorded", "Woodwork"]
+    missing = cards[6]
+    assert missing.lines == () and "corners" in missing.why[0] and "do not record" in missing.why[0]
+
+
+def test_a_count_the_files_mostly_lack_is_hidden_and_the_page_says_so(tmp_path, league) -> None:
+    from tests.synthetic import add_stats
+    paths = get_paths(tmp_path)
+    paths.ensure()
+    conn = connect(paths.db)
+    init_db(conn)
+    patchy = add_stats(league)
+    patchy.loc[patchy.index % 3 != 0, ["home_corners", "away_corners"]] = pd.NA   # 1 in 3 kept
+    upsert_matches(conn, patchy, "football_data_uk", datetime(2026, 6, 1, tzinfo=timezone.utc))
+    conn.close()
+    cards = make_counts(paths).predict("T19", "T00", TODAY).cards
+    titles = [c.title for c in cards]
+    assert "Corners" in titles and "Cards" in titles and "Shots" in titles
+    corners = card(make_counts(paths).predict("T19", "T00", TODAY), "Corners")
+    assert corners.lines == () and "33%" in corners.why[0] and "too few" in corners.why[0]
 
 
 def test_the_count_table_gives_the_same_chances_as_the_distribution_one_line_at_a_time() -> None:

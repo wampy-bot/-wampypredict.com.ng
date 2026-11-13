@@ -53,7 +53,8 @@ def test_load_history_loads_every_league_by_default(tmp_path, capsys) -> None:
 
 
 def test_all_means_every_league_and_a_code_means_one() -> None:
-    assert competitions_for("ALL") == ["E0", "SP1", "I1", "D1", "F1", "N1", "P1", "E1"]
+    assert competitions_for("ALL") == ["E0", "SP1", "I1", "D1", "F1", "N1", "P1", "E1",
+                                       "B1", "T1", "G1", "SC0"]
     assert competitions_for("SP1") == ["SP1"]
 
 

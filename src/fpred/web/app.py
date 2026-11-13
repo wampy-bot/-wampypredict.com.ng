@@ -426,7 +426,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                          if line is not None and r["book_odds"] else None})
         if referee_name:
             referee = {"name": referee_name,
-                       "stats": found.referee(referee_name) if found else None,
+                       "stats": found.referee(referee_name, competition) if found else None,
                        "average": found.referee_average(competition) if found else None}
         return page("match.html", p=prediction, league=fixture["league"], m=fixture,
                     referee=referee,

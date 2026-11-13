@@ -11,7 +11,7 @@ import logging
 import math
 import sqlite3
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
@@ -50,6 +50,7 @@ FORM_GAMES = 5
 VENUE_GAMES = 10
 H2H_MEETINGS = 6
 H2H_FEW = 3
+COVERAGE_MIN = 0.9   # a count recorded for fewer of a league's recent matches gets no number
 
 
 @dataclass(frozen=True)
@@ -156,6 +157,8 @@ class _DayModel:
     training: pd.DataFrame
     counts: dict[str, CountModel]
     count_settings: CountSettings | None
+    patchy: dict[str, float] = field(default_factory=dict)   # stat -> share of matches recorded
+    absent: tuple[str, ...] = ()                               # stats never recorded
 
 
 def last_results(matches: pd.DataFrame, team: str, n: int = FORM_GAMES) -> list[str]:
@@ -230,6 +233,30 @@ class _Table:
         return float(self._under[math.floor(line)])
 
 
+def recorded_share(stats: pd.DataFrame, stat: str) -> float:
+    """The share of these matches whose file records ``stat`` for both teams."""
+    home, away = f"home_{stat}", f"away_{stat}"
+    if stats.empty or home not in stats or away not in stats:
+        return 0.0
+    both = pd.to_numeric(stats[home], errors="coerce").notna() \
+        & pd.to_numeric(stats[away], errors="coerce").notna()
+    return float(both.mean())
+
+
+def _missing_cards(patchy: dict[str, float], absent: tuple[str, ...]) -> list[Card]:
+    """Notes for counts the files lack, so a hidden market is never a silent gap."""
+    cards = [Card(STATS[stat][0], (), (
+        f"No number: the free data files record {STATS[stat][1]} for only {share:.0%} of this "
+        "league's matches in the last 3 years, too few to trust.",), "counts")
+        for stat, share in patchy.items()]
+    if absent:
+        units = ", ".join(STATS[stat][1] for stat in absent)
+        cards.append(Card("Not recorded", (), (
+            f"No number for {units}: the free data files for this league do not record them.",),
+            "counts"))
+    return cards
+
+
 def _rate(value: float) -> str:
     """One decimal, or two for rare things such as red cards."""
     return f"{value:.2f}" if value < 1 else f"{value:.1f}"
@@ -300,11 +327,15 @@ class Predictor:
         count_settings = (load_count_settings(self._count_settings_path, self._competition)
                           if self._count_settings_path is not None else None)
         shrinks = count_settings.shrinks if count_settings is not None else {}
-        counts = {stat: model for stat in STATS
-                  if (model := fit_counts(stats, stat, shrinks.get(stat, DEFAULT_SHRINK)))
+        coverage = {stat: recorded_share(stats, stat) for stat in STATS}
+        counts = {stat: model for stat in STATS if coverage[stat] >= COVERAGE_MIN
+                  and (model := fit_counts(stats, stat, shrinks.get(stat, DEFAULT_SHRINK)))
                   is not None}
+        patchy = {stat: share for stat, share in coverage.items()
+                  if 0 < share < COVERAGE_MIN}
+        absent = tuple(stat for stat, share in coverage.items() if share == 0)
         return _DayModel(fit_goals(training, today, XI, strength), share, settings, training,
-                         counts, count_settings)
+                         counts, count_settings, patchy, absent)
 
     def _model_for(self, today: date) -> _DayModel:
         try:
@@ -423,6 +454,7 @@ class Predictor:
                  "the model expects.")),
             *(_count_card(count_model, model.count_settings, home, away)
               for count_model in model.counts.values()),
+            *_missing_cards(model.patchy, model.absent),
             WOODWORK,
         )
         conn = connect(self._db_path)

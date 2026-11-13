@@ -17,8 +17,8 @@ import pandas as pd
 
 from fpred.db.connection import connect
 from fpred.research.data import WINDOWS, load_matches, team_rows
-from fpred.research.referees import REFEREE_LEAGUES, RefereeStats, english, referee_table, \
-    summarise
+from fpred.research.referees import REFEREE_COUNTRY, REFEREE_LEAGUES, RefereeStats, \
+    referee_table, summarise, with_referees
 from fpred.research.streaks import Streak, active_streaks
 from fpred.research.tables import TableRow, TeamStats, league_table, team_stats
 from fpred.research.team import TeamSummary, team_summary
@@ -101,13 +101,16 @@ class Research:
         return self.memo(("referees", tuple(competitions), window),
                          lambda: referee_table(self.matches, competitions, seasons))
 
-    def referee(self, name: str) -> RefereeStats | None:
-        return next((r for r in self.referees() if r.name == name), None)
+    def referee(self, name: str, competition: str) -> RefereeStats | None:
+        """The referee of that name in the country of ``competition``."""
+        country = REFEREE_COUNTRY.get(competition)
+        return next((r for r in self.referees() if r.name == name and r.country == country),
+                    None)
 
     def referee_average(self, competition: str) -> RefereeStats | None:
-        """Every English game of this league in the loaded seasons, as one line."""
+        """Every game of this league in the loaded seasons, as one line."""
         def work() -> RefereeStats | None:
-            games = english(self.matches, (competition,))
+            games = with_referees(self.matches, (competition,))
             return summarise("League average", games) if len(games) else None
         return self.memo(("referee average", competition), work)
 

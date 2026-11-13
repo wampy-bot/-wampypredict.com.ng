@@ -60,9 +60,9 @@ def test_parse_can_keep_several_divisions() -> None:
     assert df.iloc[2].home_team == "Bayern Munich"
 
 
-def test_the_source_covers_the_eight_leagues() -> None:
+def test_the_source_covers_the_twelve_leagues() -> None:
     assert FootballDataUK.capabilities.competitions == (
-        "E0", "SP1", "I1", "D1", "F1", "N1", "P1", "E1")
+        "E0", "SP1", "I1", "D1", "F1", "N1", "P1", "E1", "B1", "T1", "G1", "SC0")
     assert tuple(LEAGUES) == FootballDataUK.capabilities.competitions
     assert LEAGUES["SP1"] == "Spain: La Liga"
 

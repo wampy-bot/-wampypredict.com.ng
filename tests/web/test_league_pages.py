@@ -37,9 +37,10 @@ def test_the_menu_has_a_leagues_button_and_the_list_has_our_leagues_with_flags(
     html = body(c.get("/leagues").text)
     for name in ("England: Premier League", "Spain: La Liga", "Italy: Serie A",
                  "Germany: Bundesliga", "France: Ligue 1", "Netherlands: Eredivisie",
-                 "Portugal: Primeira Liga", "England: Championship"):
+                 "Portugal: Primeira Liga", "England: Championship", "Belgium: Pro League",
+                 "Turkey: Super Lig", "Greece: Super League", "Scotland: Premiership"):
         assert name in html, name
-    assert html.count('class="flag"') == 8 and 'href="/league/E0"' in html
+    assert html.count('class="flag"') == 12 and 'href="/league/E0"' in html
     assert "2025-26" in html                                   # the season shown for E0
     assert client_for().get("/leagues").headers["location"] == "/login"
 
@@ -185,7 +186,7 @@ def test_the_referees_page_is_england_only_and_says_so(tmp_path, football_db) ->
     assert 'href="/referees"' in body(c.get("/leagues").text)
     html = body(c.get("/referees").text)
     assert "A Ref" in html and "B Ref" in html
-    assert "only the Premier League and Championship" in html
+    assert "England and Scotland only" in html and "Scottish Premiership" in html
     for header in ("Games", "Yellows", "Reds", "Fouls", "Home wins"):
         assert header in html, header
     assert re.search(r"A Ref</td>\s*<td>E0</td>\s*<td>\d+</td>", html)
@@ -285,3 +286,12 @@ def test_the_hot_and_cold_page_compares_form_with_the_ratings(tmp_path, football
         "/hotcold").text)
     assert "not set up" in fake
     assert client_for().get("/hotcold").headers["location"] == "/login"
+
+
+# --- the four added leagues ----------------------------------------------------------------------
+
+def test_scotlands_table_says_the_league_splits_after_33_games(tmp_path, football_db) -> None:
+    c = client(tmp_path, football_db)
+    scotland = body(c.get("/league/SC0").text)
+    assert "33 games" in scotland and "top six" in scotland
+    assert "33 games" not in body(c.get(TABLE).text)

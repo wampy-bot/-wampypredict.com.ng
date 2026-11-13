@@ -14,4 +14,8 @@ LEAGUES: dict[str, str] = {
     "N1": "Netherlands: Eredivisie",
     "P1": "Portugal: Primeira Liga",
     "E1": "England: Championship",
+    "B1": "Belgium: Pro League",
+    "T1": "Turkey: Super Lig",
+    "G1": "Greece: Super League",
+    "SC0": "Scotland: Premiership",
 }

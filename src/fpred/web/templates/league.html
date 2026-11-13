@@ -14,6 +14,10 @@
 <a class="back" href="/leagues">‹ Leagues</a>
 <h1 class="withflag">{{ flag(code) }}{{ league_name }}</h1>
 {% if season %}<p class="sub">Season {{ season }}, from the stored results.</p>{% endif %}
+{% if code == "SC0" %}<p class="note">The Scottish Premiership splits into a top six and a bottom
+  six after 33 games, and each half plays its last 5 games among itself. This table does not
+  know about the split: after it, a bottom-six team can show above 7th here, although it can
+  only finish 7th or lower.</p>{% endif %}
 <nav class="tabs" aria-label="League">
   {% for id, text in tabs.items() %}
   <a href="{{ link(tab=id, sort='', order='') }}"{% if id == tab %} class="on" aria-current="page"{% endif %}>{{ text }}</a>
