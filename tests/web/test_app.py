@@ -256,6 +256,8 @@ def test_real_match_page_labels_tested_and_untested_markets(real_client) -> None
                   "Most likely scores", "Head-to-head"):
         assert title in html
     assert BEATS in html                 # 1X2 was tested
+    assert (html.index('class="panel p-preview"') < html.index("<h3>Head-to-head")
+            < html.index('class="panel p-stats"'))    # head-to-head is on the Preview tab
     assert html.count(NOT_YET) >= 15     # goals, halves, team to score, handicap, double chance
     assert "100%" not in html and "sure" not in html.lower()
     assert "little data" not in html.lower()

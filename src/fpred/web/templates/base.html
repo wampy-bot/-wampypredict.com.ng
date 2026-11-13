@@ -211,6 +211,22 @@ table.data td.team a { color: var(--ink); }
   border: 1px solid var(--line); font-size: 1.2rem; font-weight: 800; color: var(--pitch); }
 .daystrip .arrow.off { opacity: .35; }
 .daystrip .day { font-weight: 800; font-size: 1.05rem; }
+.mtabs > input[type=radio] { position: absolute; opacity: 0; width: 1px; height: 1px;
+  pointer-events: none; }
+.mtabs .panel { display: none; }
+#t-preview:checked ~ .p-preview, #t-stats:checked ~ .p-stats,
+#t-projections:checked ~ .p-projections, #t-bets:checked ~ .p-bets { display: block; }
+.mtabs nav.tabs label { flex: none; background: var(--card); border: 1px solid var(--line);
+  border-radius: 99px; padding: 10px 16px; font-weight: 700; min-height: 44px; display: flex;
+  align-items: center; color: var(--ink); font-size: 1rem; cursor: pointer; }
+#t-preview:checked ~ nav label[for=t-preview], #t-stats:checked ~ nav label[for=t-stats],
+#t-projections:checked ~ nav label[for=t-projections], #t-bets:checked ~ nav label[for=t-bets] {
+  background: var(--pitch); border-color: var(--pitch); color: var(--bg); }
+.mtabs input:focus-visible + input, .mtabs nav label:focus-visible { outline: 2px solid var(--pitch); }
+table.duo td:nth-child(2), table.duo th:nth-child(2) { text-align: center; color: var(--soft);
+  font-weight: 400; font-size: .8rem; white-space: normal; }
+table.duo td:first-child, table.duo th:first-child { text-align: left; }
+table.duo td:first-child, table.duo td:last-child { font-weight: 700; }
 .result { display: flex; gap: 12px; align-items: center; }
 .result .when { color: var(--soft); min-width: 5.5rem; font-size: .85rem; }
 .result .teams { flex: 1; }

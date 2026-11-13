@@ -1,5 +1,14 @@
 {% extends "base.html" %}
 {% block title %}{{ p.home }} v {{ p.away }}{% endblock %}
+{% macro hidden_match(next_tab) %}
+      <input type="hidden" name="competition" value="{{ m.competition }}">
+      <input type="hidden" name="home" value="{{ p.home }}">
+      <input type="hidden" name="away" value="{{ p.away }}">
+      <input type="hidden" name="date" value="{{ m.match_date }}">
+      <input type="hidden" name="next" value="{{ here }}?tab={{ next_tab }}">
+{% endmacro %}
+{% macro rate(x) %}{{ "–" if x is none else "%.1f"|format(x) }}{% endmacro %}
+{% macro share(x) %}{{ "–" if x is none else (x * 100)|round|int ~ " in 100" }}{% endmacro %}
 {% block body %}
 <a class="back" href="/">‹ Games</a>
 <h1><a href="{{ team_path(m.competition, p.home) }}">{{ p.home }}</a> v <a href="{{ team_path(m.competition, p.away) }}">{{ p.away }}</a></h1>
@@ -15,9 +24,6 @@
   </form>
   {% endfor %}
 </div>
-{% if not started %}
-<a class="btn" href="{{ here }}/builder" style="margin: 0 0 12px">{{ icon("builder") }}Same-match builder</a>
-{% endif %}
 {% if p.little_data %}
 <p class="note">Little data for {{ p.little_data|join(" and ") }} (fewer than 10 matches stored,
   usually a newly promoted team). These chances are rougher than usual.</p>
@@ -26,119 +32,48 @@
 <p class="note">The model has not been tuned yet (run <code>uv run fpred tune</code>), so no
   market here has been tested.</p>
 {% endif %}
-{% for card in p.cards %}
-{% if card.group == "counts" and (loop.first or loop.previtem.group != "counts") %}
-<h2>Corners, cards and shots</h2>
-<p class="sub">Confidence ladder: for each count, the lines the model puts nearest to 60%, 75% and
-  80%, over and under. A higher chance means a safer line at a lower price; none of them is certain.</p>
-{% endif %}
-<section class="card">
-  <h3>{{ card.title }}</h3>
-  {% if card.title == "Match result" and card.lines|length >= 3 %}
-  <div class="bar" aria-hidden="true">
-    <span class="h" style="flex: {{ (card.lines[0].chance * 1000)|round|int }}"></span>
-    <span class="d" style="flex: {{ (card.lines[1].chance * 1000)|round|int }}"></span>
-    <span class="a" style="flex: {{ (card.lines[2].chance * 1000)|round|int }}"></span>
-  </div>
-  {% endif %}
-  {% for line in card.lines %}
-  <div class="line">
-    <span class="what">{{ line.label }}</span>
-    <span class="chance">{{ line.chance|percent }}</span>
-    <span class="badge{% if line.verdict == BEATS %} ok{% endif %}">{{ line.verdict }}</span>
-    <span class="odds">fair odds {{ line.chance|fair_odds }}</span>
-    <div class="acts">
-    {% if line.key in disagreed and started %}<span class="onslip">You disagree</span>{% endif %}
-    {% if not started %}
-    <form method="post" action="/disagree">
-      <input type="hidden" name="competition" value="{{ m.competition }}">
-      <input type="hidden" name="home" value="{{ p.home }}">
-      <input type="hidden" name="away" value="{{ p.away }}">
-      <input type="hidden" name="date" value="{{ m.match_date }}">
-      <input type="hidden" name="key" value="{{ line.key }}">
-      <input type="hidden" name="on" value="{{ 0 if line.key in disagreed else 1 }}">
-      <input type="hidden" name="next" value="{{ here }}">
-      <button class="quiet{% if line.key in disagreed %} on{% endif %}" type="submit"
-              title="Flag this line; the report card scores your call after the match">{{ "You disagree (undo)" if line.key in disagreed else "I disagree" }}</button>
-    </form>
-    {% endif %}
-    {% if line.key in on_slip %}
-    <span class="onslip">On your slip</span>
-    {% elif not started %}
-    <form class="add" method="post" action="/slip/add">
-      <input type="hidden" name="competition" value="{{ m.competition }}">
-      <input type="hidden" name="home" value="{{ p.home }}">
-      <input type="hidden" name="away" value="{{ p.away }}">
-      <input type="hidden" name="date" value="{{ m.match_date }}">
-      <input type="hidden" name="key" value="{{ line.key }}">
-      <input type="hidden" name="next" value="{{ here }}">
-      <button class="quiet" type="submit">Add to slip</button>
-    </form>
-    {% endif %}
-    </div>
-  </div>
-  {% endfor %}
-  <ul class="why">
-    {% for reason in card.why %}<li>{{ reason }}</li>{% endfor %}
-  </ul>
-</section>
+
+<div class="mtabs">
+{% for id in tabs %}<input type="radio" name="mtab" id="t-{{ id }}"{% if id == tab %} checked{% endif %}>
 {% endfor %}
-{% if not started or forebet or forebet_more %}
+<nav class="tabs" aria-label="Match">
+  {% for id, text in tabs.items() %}<label for="t-{{ id }}">{{ text }}</label>{% endfor %}
+</nav>
+
+<div class="panel p-preview">
 <section class="card">
-  <h3>What does Forebet say?</h3>
-  <p class="sub">Read it on Forebet and type it here before kickoff. The report card then scores
-    Forebet and this app on the same matches. You type it yourself: it is never fetched from
-    Forebet.{% if forebet %} Saved: Forebet picks
-    {{ {"1": p.home, "X": "the draw", "2": p.away}[forebet.pick] }}.{% endif %}
-    {% if forebet_more %}Also saved:
-    {% for market, r in forebet_more.items() %}{% if market == "ou25" %}{{ r.side }} 2.5 goals{% elif market == "btts" %}both teams to score: {{ r.side }}{% else %}{{ r.side }} {{ "%g"|format(r.line) }} corners{% endif %}{{ "." if loop.last else ";" }}
-    {% endfor %}{% endif %}</p>
-  {% if not started %}
-  <form method="post" action="/forebet">
-    <input type="hidden" name="competition" value="{{ m.competition }}">
-    <input type="hidden" name="home" value="{{ p.home }}">
-    <input type="hidden" name="away" value="{{ p.away }}">
-    <input type="hidden" name="date" value="{{ m.match_date }}">
-    <input type="hidden" name="next" value="{{ here }}">
-    <label for="fb_pick">Forebet's pick</label>
-    <select id="fb_pick" name="pick">
-      {% for value, text in (("", "No entry"), ("1", p.home ~ " win (1)"), ("X", "Draw (X)"), ("2", p.away ~ " win (2)")) %}
-      <option value="{{ value }}"{% if forebet and forebet.pick == value %} selected{% endif %}>{{ text }}</option>
-      {% endfor %}
-    </select>
-    <div class="row3">
-      {% for name, text in (("p_home", "1 %"), ("p_draw", "X %"), ("p_away", "2 %")) %}
-      <label>{{ text }}
-        <input class="small" name="{{ name }}" inputmode="decimal" placeholder="optional"
-               value="{{ (forebet[name] * 100)|round|int if forebet and forebet[name] is not none else '' }}"></label>
-      {% endfor %}
-    </div>
-    {% set more = forebet_more %}
-    <label for="fb_ou">Forebet on goals</label>
-    <select id="fb_ou" name="ou">
-      {% for value, text in (("", "No entry"), ("over", "Over 2.5 goals"), ("under", "Under 2.5 goals")) %}
-      <option value="{{ value }}"{% if more.ou25 and more.ou25.side == value %} selected{% endif %}>{{ text }}</option>
-      {% endfor %}
-    </select>
-    <label for="fb_btts">Forebet on both teams to score</label>
-    <select id="fb_btts" name="btts">
-      {% for value, text in (("", "No entry"), ("yes", "Yes"), ("no", "No")) %}
-      <option value="{{ value }}"{% if more.btts and more.btts.side == value %} selected{% endif %}>{{ text }}</option>
-      {% endfor %}
-    </select>
-    <label for="fb_corners">Forebet on corners (side, and a half line such as 9.5)</label>
-    <div class="row3">
-      <select id="fb_corners" name="corners_side">
-        {% for value, text in (("", "No entry"), ("over", "Over"), ("under", "Under")) %}
-        <option value="{{ value }}"{% if more.corners and more.corners.side == value %} selected{% endif %}>{{ text }}</option>
-        {% endfor %}
-      </select>
-      <input class="small" name="corners_line" inputmode="decimal" placeholder="9.5" aria-label="Corners line"
-             value="{{ '%g'|format(more.corners.line) if more.corners else '' }}">
-    </div>
-    <button type="submit">Save Forebet's picks</button>
-  </form>
+  <h3>Our pick</h3>
+  {% if pick %}
+  <p class="big">{{ pick.chance|percent }}</p>
+  <p class="what">{{ pick.label }}</p>
   {% endif %}
+  {% set result = p.cards[0] %}
+  {% if result.title == "Match result" and result.lines|length >= 3 %}
+  <div class="bar" aria-hidden="true">
+    <span class="h" style="flex: {{ (result.lines[0].chance * 1000)|round|int }}"></span>
+    <span class="d" style="flex: {{ (result.lines[1].chance * 1000)|round|int }}"></span>
+    <span class="a" style="flex: {{ (result.lines[2].chance * 1000)|round|int }}"></span>
+  </div>
+  <p class="sub">{{ result.lines[0].label }} {{ result.lines[0].chance|percent }} · {{ result.lines[1].label }} {{ result.lines[1].chance|percent }} · {{ result.lines[2].label }} {{ result.lines[2].chance|percent }}.
+    Match result is labelled “{{ result.lines[0].verdict }}”.</p>
+  {% endif %}
+  <h3>Key facts</h3>
+  <ul class="why">
+    {% for reason in result.why %}<li>{{ reason }}</li>{% endfor %}
+    {% for card in p.cards if card.title == "Most likely scores" and card.lines %}
+    <li>Likeliest score: {{ card.lines[0].label }} ({{ card.lines[0].chance|percent }}).</li>
+    {% endfor %}
+  </ul>
+  <p class="sub">A chance, not a promise. Every market is on the Projections tab.</p>
+</section>
+{% if forms %}
+<section class="card">
+  <h3>Form</h3>
+  {% for team in (p.home, p.away) %}{% set row = forms.get(team) %}
+  <div class="line{% if loop.first %} first{% endif %}"><span class="what"><a href="{{ team_path(m.competition, team) }}">{{ team }}</a>{% if row %} <span class="odds">{{ row.position }}{{ "st" if row.position == 1 else "nd" if row.position == 2 else "rd" if row.position == 3 else "th" }} in our table</span>{% endif %}</span>
+    <span>{% if row %}{% for x in row.form %}<span class="fbox {{ x|lower }}">{{ x }}</span>{% endfor %}{% else %}<span class="odds">no games this season</span>{% endif %}</span></div>
+  {% endfor %}
+  <p class="sub">Last 5 league results this season, newest first.</p>
 </section>
 {% endif %}
 {% if referee %}
@@ -184,4 +119,186 @@
     handful of games on its own proves very little.</p>
 </section>
 {% endif %}
+</div><!-- end panel -->
+
+<div class="panel p-stats">
+{% if not side_stats %}
+<p class="card">These numbers need the results database on the PC, and it was not found or has
+  no games for this league this season.</p>
+{% else %}
+{% set h, a = side_stats %}
+<div class="card scroll">
+<table class="data duo">
+  <tr><th>{{ p.home }} at home</th><th></th><th>{{ p.away }} away</th></tr>
+  {% if h and a %}
+  <tr><td>{{ h.games }}</td><td>Games</td><td>{{ a.games }}</td></tr>
+  {% for field, text, kind in (("goals_for", "Goals scored a game", "rate"), ("goals_against", "Goals let in a game", "rate"), ("btts", "Both teams scored", "share"), ("over25", "Over 2.5 goals", "share"), ("clean_sheets", "Clean sheets", "share"), ("failed_to_score", "Failed to score", "share"), ("corners_for", "Corners for", "rate"), ("corners_against", "Corners against", "rate"), ("yellows_for", "Yellow cards", "rate"), ("fouls_for", "Fouls", "rate")) %}
+  <tr><td>{{ share(h[field]) if kind == "share" else rate(h[field]) }}</td><td>{{ text }}</td><td>{{ share(a[field]) if kind == "share" else rate(a[field]) }}</td></tr>
+  {% endfor %}
+  {% else %}
+  <tr><td colspan="3">One of the teams has no {{ "home" if not h else "away" }} games this season yet.</td></tr>
+  {% endif %}
+</table>
+</div>
+<p class="sub">This season's league games: {{ p.home }} at home only, {{ p.away }} away only, each
+  team's own numbers per game. Past games, not predictions.</p>
+{% endif %}
+</div><!-- end panel -->
+
+<div class="panel p-projections">
+<p class="sub">Every market the model prices, with its chance and fair odds (1 ÷ chance, no
+  bookmaker margin). “tested: beats guessing” means it beat guessing on the test seasons; “not
+  reliable yet” means it was not tested or did not beat guessing.</p>
+{% for card in p.cards %}
+{% if card.group == "counts" and (loop.first or loop.previtem.group != "counts") %}
+<h2>Corners, cards and shots</h2>
+<p class="sub">Confidence ladder: for each count, the lines the model puts nearest to 60%, 75% and
+  80%, over and under. A higher chance means a safer line at a lower price; none of them is certain.</p>
+{% endif %}
+<section class="card">
+  <h3>{{ card.title }}</h3>
+  {% if card.title == "Match result" and card.lines|length >= 3 %}
+  <div class="bar" aria-hidden="true">
+    <span class="h" style="flex: {{ (card.lines[0].chance * 1000)|round|int }}"></span>
+    <span class="d" style="flex: {{ (card.lines[1].chance * 1000)|round|int }}"></span>
+    <span class="a" style="flex: {{ (card.lines[2].chance * 1000)|round|int }}"></span>
+  </div>
+  {% endif %}
+  {% for line in card.lines %}
+  <div class="line">
+    <span class="what">{{ line.label }}</span>
+    <span class="chance">{{ line.chance|percent }}</span>
+    <span class="badge{% if line.verdict == BEATS %} ok{% endif %}">{{ line.verdict }}</span>
+    <span class="odds">fair odds {{ line.chance|fair_odds }}</span>
+    <div class="acts">
+    {% if line.key in disagreed and started %}<span class="onslip">You disagree</span>{% endif %}
+    {% if not started %}
+    <form method="post" action="/disagree">
+      {{ hidden_match("projections") }}
+      <input type="hidden" name="key" value="{{ line.key }}">
+      <input type="hidden" name="on" value="{{ 0 if line.key in disagreed else 1 }}">
+      <button class="quiet{% if line.key in disagreed %} on{% endif %}" type="submit"
+              title="Flag this line; the report card scores your call after the match">{{ "You disagree (undo)" if line.key in disagreed else "I disagree" }}</button>
+    </form>
+    {% endif %}
+    {% if line.key in on_slip %}
+    <span class="onslip">On your slip</span>
+    {% elif not started %}
+    <form class="add" method="post" action="/slip/add">
+      {{ hidden_match("projections") }}
+      <input type="hidden" name="key" value="{{ line.key }}">
+      <button class="quiet" type="submit">Add to slip</button>
+    </form>
+    {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+  <ul class="why">
+    {% for reason in card.why %}<li>{{ reason }}</li>{% endfor %}
+  </ul>
+</section>
+{% endfor %}
+</div><!-- end panel -->
+
+<div class="panel p-bets">
+{% if not started %}
+<a class="btn" href="{{ here }}/builder" style="margin: 0 0 12px">{{ icon("builder") }}Same-match builder</a>
+{% endif %}
+<section class="card">
+  <h3>On your slip from this match</h3>
+  {% for b in bets %}
+  <div class="line{% if loop.first %} first{% endif %}">
+    <span class="what">{{ b.label }}</span>
+    <span class="chance">{{ b.chance|percent if b.chance is not none else "–" }}</span>
+    <span class="badge{% if b.verdict == BEATS %} ok{% endif %}">{{ b.verdict }}</span>
+    <span class="odds">{% if b.chance is not none %}fair odds {{ b.chance|fair_odds }}{% endif %}</span>
+    {% if b.value %}<p class="value{% if b.value.flagged %} flag{% endif %} onslip">{{ b.value.text }}</p>{% endif %}
+    {% if not started %}
+    <div class="acts">
+      <form method="post" action="/slip/odds">
+        <input type="hidden" name="id" value="{{ b.id }}">
+        <input type="hidden" name="next" value="{{ here }}?tab=bets">
+        <label>Bookmaker odds
+          <input class="small" name="odds" value="{{ b.odds if b.odds else '' }}" inputmode="decimal" placeholder="e.g. 1.85"></label>
+        <button class="quiet" type="submit">Save</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+  {% else %}
+  <p class="sub">None of this match's lines are on your slip yet.</p>
+  {% endfor %}
+  {% if not started %}
+  <form class="add" method="post" action="/slip/add" style="margin-top: 12px">
+    {{ hidden_match("bets") }}
+    <label for="addline">Add a line</label>
+    <select id="addline" name="key">
+      {% for line in lines if line.key not in on_slip %}
+      <option value="{{ line.key }}">{{ line.label }} ({{ line.chance|percent }})</option>
+      {% endfor %}
+    </select>
+    <button class="quiet" type="submit">Add to slip</button>
+  </form>
+  {% endif %}
+  <p class="sub">Type the bookmaker's odds to check for value. A value flag needs a market
+    labelled “tested: beats guessing” and more than 10% in hand; in testing, bookmakers were more
+    accurate than this model on match results, so a flag is a reason to look closer and
+    nothing more.</p>
+</section>
+{% if not started or forebet or forebet_more %}
+<section class="card">
+  <h3>What does Forebet say?</h3>
+  <p class="sub">Read it on Forebet and type it here before kickoff. The report card then scores
+    Forebet and this app on the same matches. You type it yourself: it is never fetched from
+    Forebet.{% if forebet %} Saved: Forebet picks
+    {{ {"1": p.home, "X": "the draw", "2": p.away}[forebet.pick] }}.{% endif %}
+    {% if forebet_more %}Also saved:
+    {% for market, r in forebet_more.items() %}{% if market == "ou25" %}{{ r.side }} 2.5 goals{% elif market == "btts" %}both teams to score: {{ r.side }}{% else %}{{ r.side }} {{ "%g"|format(r.line) }} corners{% endif %}{{ "." if loop.last else ";" }}
+    {% endfor %}{% endif %}</p>
+  {% if not started %}
+  <form method="post" action="/forebet">
+    {{ hidden_match("bets") }}
+    <label for="fb_pick">Forebet's pick</label>
+    <select id="fb_pick" name="pick">
+      {% for value, text in (("", "No entry"), ("1", p.home ~ " win (1)"), ("X", "Draw (X)"), ("2", p.away ~ " win (2)")) %}
+      <option value="{{ value }}"{% if forebet and forebet.pick == value %} selected{% endif %}>{{ text }}</option>
+      {% endfor %}
+    </select>
+    <div class="row3">
+      {% for name, text in (("p_home", "1 %"), ("p_draw", "X %"), ("p_away", "2 %")) %}
+      <label>{{ text }}
+        <input class="small" name="{{ name }}" inputmode="decimal" placeholder="optional"
+               value="{{ (forebet[name] * 100)|round|int if forebet and forebet[name] is not none else '' }}"></label>
+      {% endfor %}
+    </div>
+    {% set more = forebet_more %}
+    <label for="fb_ou">Forebet on goals</label>
+    <select id="fb_ou" name="ou">
+      {% for value, text in (("", "No entry"), ("over", "Over 2.5 goals"), ("under", "Under 2.5 goals")) %}
+      <option value="{{ value }}"{% if more.ou25 and more.ou25.side == value %} selected{% endif %}>{{ text }}</option>
+      {% endfor %}
+    </select>
+    <label for="fb_btts">Forebet on both teams to score</label>
+    <select id="fb_btts" name="btts">
+      {% for value, text in (("", "No entry"), ("yes", "Yes"), ("no", "No")) %}
+      <option value="{{ value }}"{% if more.btts and more.btts.side == value %} selected{% endif %}>{{ text }}</option>
+      {% endfor %}
+    </select>
+    <label for="fb_corners">Forebet on corners (side, and a half line such as 9.5)</label>
+    <div class="row3">
+      <select id="fb_corners" name="corners_side">
+        {% for value, text in (("", "No entry"), ("over", "Over"), ("under", "Under")) %}
+        <option value="{{ value }}"{% if more.corners and more.corners.side == value %} selected{% endif %}>{{ text }}</option>
+        {% endfor %}
+      </select>
+      <input class="small" name="corners_line" inputmode="decimal" placeholder="9.5" aria-label="Corners line"
+             value="{{ '%g'|format(more.corners.line) if more.corners else '' }}">
+    </div>
+    <button type="submit">Save Forebet's picks</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+</div><!-- end panel -->
+</div>
 {% endblock %}

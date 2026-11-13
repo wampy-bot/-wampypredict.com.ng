@@ -49,7 +49,7 @@ from fpred.value import Value, judge_value
 from fpred.research.cache import ResearchCache
 from fpred.web import extra, leagues
 from fpred.web.flags import flag
-from fpred.web.leagues import annotate_fixtures
+from fpred.web.leagues import annotate_fixtures, main_pick
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +60,8 @@ MAX_WRONG_PINS = 5
 LOCK_SECONDS = 60
 MAX_TEAM_NAME = 80
 _TEMPLATES = Path(__file__).parent / "templates"
+MATCH_TABS: dict[str, str] = {"preview": "Preview", "stats": "Stats",
+                              "projections": "Projections", "bets": "Bets"}
 _NO_FIXTURES = ("Couldn't get the fixtures. Check the internet connection on the PC and reload "
                 "this page.")
 
@@ -376,9 +378,10 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                 store.freeze(conn, competition, match_date, fixture["kickoff_utc"], prediction,
                              today(), now())
             starred = store.favourites(conn)
-            on_slip = {r["key"] for r in store.picks(conn)
-                       if (r["competition"], r["home"], r["away"], r["match_date"])
-                       == (competition, home, away, match_date)}
+            slip_rows = [r for r in store.picks(conn)
+                         if (r["competition"], r["home"], r["away"], r["match_date"])
+                         == (competition, home, away, match_date)]
+            on_slip = {r["key"] for r in slip_rows}
             this = (competition, match_date, home, away)
             disagreed = {r["key"] for r in store.disagrees(conn)
                          if (r["competition"], r["match_date"], r["home"], r["away"]) == this}
@@ -387,10 +390,26 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                            None)
             forebet_more = {r["market"]: r for r in store.forebet_picks(conn)
                             if (r["competition"], r["match_date"], r["home"], r["away"]) == this}
+        found = research.get(today()) if research is not None else None
         referee_name = referees().get((competition, match_date, home, away))
         referee = None
+        tab = request.query_params.get("tab")
+        tab = tab if tab in MATCH_TABS else "preview"
+        table = {line.team: line for line in found.table(competition)} if found else {}
+        side_stats = None
+        if found is not None and table:
+            home_side = {s.team: s for s in found.stats([competition], "home")}
+            away_side = {s.team: s for s in found.stats([competition], "away")}
+            side_stats = (home_side.get(home), away_side.get(away))
+        bets = []
+        for r in slip_rows:
+            line = line_of(prediction, r["key"])
+            chance = line.chance if line is not None else None
+            bets.append({"id": r["item_id"], "label": r["label"], "odds": r["book_odds"],
+                         "chance": chance, "verdict": line.verdict if line else NOT_YET,
+                         "value": judge_value(chance, r["book_odds"], line.verdict)
+                         if line is not None and r["book_odds"] else None})
         if referee_name:
-            found = research.get(today()) if research is not None else None
             referee = {"name": referee_name,
                        "stats": found.referee(referee_name) if found else None,
                        "average": found.referee_average(competition) if found else None}
@@ -399,7 +418,9 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                     day=_day_heading(match_date), time=fixture["time"], starred=starred,
                     on_slip=on_slip, here=_match_path(competition, home, away, match_date),
                     started=started, disagreed=disagreed, forebet=forebet,
-                    forebet_more=forebet_more)
+                    forebet_more=forebet_more, tab=tab, tabs=MATCH_TABS,
+                    pick=main_pick(prediction), forms=table, side_stats=side_stats, bets=bets,
+                    lines=[line for card in prediction.cards for line in card.lines])
 
     # --- slip ----------------------------------------------------------------------------
 
@@ -490,7 +511,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         form = await form_of(request)
         with owner() as conn:
             action(conn, form)
-        return go("/slip")
+        return go(_local_path(form.get("next"), "/slip"))
 
     def item(form: dict[str, str]) -> int:
         return int(form["id"]) if form.get("id", "").isdigit() else -1

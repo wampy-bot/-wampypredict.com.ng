@@ -77,7 +77,7 @@ def test_a_redirect_never_leaves_the_app(tmp_path) -> None:
 
 def test_add_to_slip_from_the_match_page(tmp_path) -> None:
     client = logged_in(owner_db=tmp_path / "owner.db")
-    assert client.get(MATCH).text.count('action="/slip/add"') == 3  # one per line
+    assert client.get(MATCH).text.count('action="/slip/add"') == 4  # one per line + Bets box
     assert add(client).status_code == 303
     assert "On your slip" in client.get(MATCH).text
     slip = client.get("/slip").text
