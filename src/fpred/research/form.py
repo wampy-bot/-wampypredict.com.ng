@@ -17,8 +17,8 @@ import pandas as pd
 from fpred.models.goals import GoalsParams, expected_goals, score_grid
 
 LAST = 6
-POINTS_GAP = 4.0    # points more (or fewer) than expected over the 6 games
-GOALS_GAP = 3.0     # goal difference more (or less) than expected over the 6 games
+POINTS_GAP = 6.0    # points more (or fewer) than expected over the 6 games (luck alone: about 3)
+GOALS_GAP = 7.0     # goal difference more (or less) than expected (luck alone: about 4)
 
 
 @dataclass(frozen=True)

@@ -62,6 +62,10 @@ Personal app that turns free football data into honest match probabilities. Desi
 - League pages use only our stored football-data.co.uk results and our model. Never fetch from
   statz.ai or any other site, and copy no other app's names, text, logo or layout.
 - Shares in research tables are whole numbers under a "%" heading (no "100%" in a page).
+- League pages count only games before today (`load_matches` in
+  `src/fpred/research/data.py`), like the model; a game never counts in its own form.
+- The match page tabs are radio buttons and CSS in one page (no script); every panel ends with
+  `<!-- end panel -->`, which the tests use.
 - Forebet picks, "I disagree" flags and typed odds are accepted only before kickoff
   (`open_fixture` in `src/fpred/web/app.py`); keep it that way or the report card can be gamed.
 - Page tests assert that "100%", "sure" and (on the slip) "safe" never appear in the HTML,

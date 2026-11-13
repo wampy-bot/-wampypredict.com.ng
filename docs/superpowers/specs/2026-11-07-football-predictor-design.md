@@ -400,6 +400,25 @@ the league tables, results, stats, research tables, streaks and team pages.
 11. **Phone app icon:** a web app manifest and an icon, so Chrome's "Add to Home screen" gives a
     proper icon and opens full screen. Full install and offline use need an https server, later.
 
+Built notes for 8b (design calls unless marked):
+- Games page: the day strip steps one day at a time inside the 7-day fixture window (Wednesday
+  and Thursday too, not only the tabs); the order switch keeps the chosen day.
+- Match page: the four tabs switch on the phone without reloading (one page, no script). Forms
+  bring the owner back to the tab they came from. The Forebet boxes sit on Bets, the referee box
+  on Preview. **Projections keep the labels "tested: beats guessing" and "not reliable yet"**
+  instead of "not tested yet", because most of those markets were tested and did not beat
+  guessing, so "not tested yet" would be untrue for them.
+- Team ratings: goals a game against an average team of the same league, at a ground halfway
+  between home and away; overall = attack minus defence; the arrow needs a change over 0.05.
+- Top 10: a match's pick is its likeliest tested line in the market; a pick above 90% leaves
+  the match out rather than taking a less likely line.
+- Hot and cold: ratings fitted only on matches before the oldest of each league's last-6
+  windows, so the games judged did not shape what was expected; a team shows at 6 points or
+  7 goals of goal difference from expectation (luck alone moves 6 games by about 3 points and
+  4 goals).
+- Every league page counts only games before today, the same rule as the model.
+- The icon is drawn in code (green tile, white ball); manifest and icons need no PIN.
+
 ## 11. Build order (design call)
 
 Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
@@ -536,7 +555,9 @@ Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
    `src/fpred/research/` (data, tables, streaks, referees, team, and `cache.py`, which works the
    tables out once per day and database update) and `src/fpred/web/leagues.py`.
 8b. Fixtures by time, match page tabs, team ratings, top 10, hot and cold, phone app icon
-   (section 10.7) **(owner, 2026-11-13)**.
+   (section 10.7) **(owner, 2026-11-13)**. **Built** 2026-11-13, one commit per part. New code:
+   `src/fpred/research/ratings.py`, `src/fpred/research/form.py`, `src/fpred/top.py`,
+   `src/fpred/web/icon.py`, and `Predictor.goals_params(as_of)` for fits on earlier days.
 9. Tier-2 countries.
 10. Later idea **(owner, 2026-11-08)**: a "Jarvis"-style assistant inside the app that answers
     plain-language questions ("which matches this weekend look best for over 2.5?", "build a

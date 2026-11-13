@@ -11,7 +11,7 @@ from fpred.research.data import load_matches, team_rows
 from tests.research.conftest import TODAY
 
 
-def test_matches_are_loaded_with_their_counts_and_only_up_to_today(football_db) -> None:
+def test_matches_are_loaded_with_their_counts_and_only_before_today(football_db) -> None:
     conn = connect(football_db)
     try:
         matches = load_matches(conn, ("E0", "SP1"), TODAY)
@@ -22,7 +22,13 @@ def test_matches_are_loaded_with_their_counts_and_only_up_to_today(football_db) 
     assert len(matches) == 760 and set(matches["competition"]) == {"E0"}
     assert matches["match_date"].is_monotonic_increasing
     assert matches["home_corners"].dtype == float and matches["referee"].notna().all()
-    assert early["match_date"].max() <= "2024-09-01" and len(early) == 40
+    assert early["match_date"].max() < "2024-09-01" and len(early) == 40
+    conn = connect(football_db)
+    try:
+        on_match_day = load_matches(conn, ("E0",), date(2024, 8, 31))  # a round is played today
+    finally:
+        conn.close()
+    assert len(on_match_day) == 30                               # today's games do not count
     assert nothing.empty
 
 

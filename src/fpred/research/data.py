@@ -1,7 +1,8 @@
 """Stored results loaded for the league pages, one row per team per match.
 
-Only matches already played and stored count, and only up to ``today``. About three seasons are
-loaded: enough for the referee tables, and more than the league pages need.
+Only matches already played and stored count, and only those before ``today`` (the same
+point-in-time rule as the model: a game being previewed never counts in its own form). About
+three seasons are loaded: enough for the referee tables, and more than the league pages need.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ WINDOW_NAMES: dict[str, str] = {"last6": "Last 6", "last10": "Last 10", "season"
 
 def load_matches(conn: sqlite3.Connection, competitions: Sequence[str],
                  today: date) -> pd.DataFrame:
-    """Played matches of these leagues from about three seasons back up to ``today``, oldest
+    """Played matches of these leagues from about three seasons back to before ``today``, oldest
     first. Counts are floats, with NaN where the file did not record them."""
     competitions = list(competitions)
     if not competitions:
@@ -34,7 +35,7 @@ def load_matches(conn: sqlite3.Connection, competitions: Sequence[str],
         f"a.name AS away_team, m.home_goals, m.away_goals, {counts}, m.referee "
         "FROM matches m JOIN teams h ON h.team_id = m.home_team_id "
         "JOIN teams a ON a.team_id = m.away_team_id "
-        f"WHERE m.competition IN ({marks}) AND m.match_date >= ? AND m.match_date <= ? "
+        f"WHERE m.competition IN ({marks}) AND m.match_date >= ? AND m.match_date < ? "
         "AND m.home_goals IS NOT NULL AND m.away_goals IS NOT NULL "
         "ORDER BY m.match_date, m.match_id", conn,
         params=[*competitions, (today - timedelta(days=HISTORY_DAYS)).isoformat(),
