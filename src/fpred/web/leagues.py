@@ -8,7 +8,7 @@ already has.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from types import SimpleNamespace
 from typing import NamedTuple
 from urllib.parse import quote, urlencode
@@ -21,6 +21,7 @@ from fpred.leagues import LEAGUES
 from fpred.predict import MatchPrediction
 from fpred.research.cache import Research
 from fpred.research.data import VENUES, WINDOW_NAMES
+from fpred.research.ratings import team_ratings
 from fpred.research.referees import REFEREE_LEAGUES
 from fpred.research.streaks import STREAKS, Streak
 from fpred.research.tables import sort_stats
@@ -65,6 +66,7 @@ REFEREE_WINDOWS: dict[str, str] = {"3y": "Last 3 seasons", "season": "This seaso
 REFEREE_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("games", "Games", "int"), ("yellows", "Yellows", "rate"), ("reds", "Reds", "rate2"),
     ("fouls", "Fouls", "rate"), ("home_wins", "Home wins", "share"))
+RATING_WEEKS = 4
 _NO_DATA = ("This needs the results database on the PC, and it was not found or has no matches "
             "for this league. Run: uv run fpred load-history")
 
@@ -230,6 +232,37 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
         return page("team.html", nav="leagues", s=summary, code=code,
                     league_name=LEAGUES[code], upcoming=upcoming,
                     venues={"all": "", "home": " (home only)", "away": " (away only)"})
+
+    @app.get("/ratings")
+    def ratings(request: Request) -> Response:
+        if not ctx.signed_in(request):
+            return go("/login")
+        code = request.query_params.get("league")
+        code = code if code in LEAGUES else next(iter(LEAGUES))
+        found = research()
+        rows, problem = [], None
+        predictor = ctx.predictors.get(code)
+        if found is None or found.season(code) is None:
+            problem = _NO_DATA
+        elif predictor is None or not hasattr(predictor, "goals_params"):
+            problem = "No ratings for this league: the model is not set up for it."
+        else:
+            teams = [line.team for line in found.table(code)]
+
+            def work() -> list:
+                today = ctx.today()
+                now = predictor.goals_params(today)
+                try:
+                    before = predictor.goals_params(today - timedelta(weeks=RATING_WEEKS))
+                except ValueError:
+                    before = None
+                return team_ratings(now, before, teams)
+            try:
+                rows = found.memo(("ratings", code), work)
+            except ValueError as exc:
+                problem = f"No ratings yet: {exc}."
+        return page("ratings.html", nav="leagues", code=code, leagues=LEAGUES, rows=rows,
+                    problem=problem, weeks=RATING_WEEKS)
 
     @app.get("/leagues")
     def leagues(request: Request) -> Response:

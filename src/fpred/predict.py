@@ -281,6 +281,7 @@ class Predictor:
         self._lock = threading.Lock()
         self._day: tuple[date, int] | None = None   # the day and the database file's stamp
         self._model: _DayModel | None = None
+        self._past: dict[tuple[date, int], GoalsParams] = {}   # goals-only fits, other days
 
     def _fit(self, today: date) -> _DayModel:
         settings = load_settings(self._settings_path, self._competition)
@@ -315,6 +316,36 @@ class Predictor:
                 self._model = self._fit(today)
                 self._day = (today, stamp)
             return self._model
+
+    def _stamp(self) -> int:
+        try:
+            return self._db_path.stat().st_mtime_ns
+        except OSError:
+            return 0
+
+    def goals_params(self, as_of: date) -> GoalsParams:
+        """The goals model fitted on matches before ``as_of`` (for ratings and form checks).
+        Today's comes from the day's model; a few other days are kept once fitted."""
+        key = (as_of, self._stamp())
+        with self._lock:
+            if self._model is not None and self._day == key:
+                return self._model.params
+            if key in self._past:
+                return self._past[key]
+        settings = load_settings(self._settings_path, self._competition)
+        conn = connect(self._db_path)
+        try:
+            training = training_matches(conn, self._competition, as_of, WINDOW_DAYS)
+        finally:
+            conn.close()
+        if len(training) < MIN_TRAINING_MATCHES:
+            raise ValueError(f"only {len(training)} {self._competition} matches before {as_of}")
+        strength = settings.prior_strength if settings is not None else PRIOR_STRENGTH
+        params = fit_goals(training, as_of, XI, strength)
+        with self._lock:
+            if len(self._past) >= 8:
+                self._past.pop(next(iter(self._past)))
+            return self._past.setdefault(key, params)
 
     def grid(self, home: str, away: str, today: date) -> np.ndarray:
         """The match's score grid (rows home goals, columns away goals), as of ``today``."""

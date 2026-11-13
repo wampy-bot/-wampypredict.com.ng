@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Team ratings{% endblock %}
+{% block body %}
+<a class="back" href="/leagues">‹ Leagues</a>
+<h1>Team ratings</h1>
+<p class="sub">How our model rates each team today, in goals a game against an average team of
+  the same league: attack is goals scored, defence is goals let in (lower is better), and overall
+  is the difference. The arrow compares overall with {{ weeks }} weeks ago.</p>
+<form class="card" method="get" action="/ratings">
+  <label for="league">League</label>
+  <select id="league" name="league" onchange="this.form.submit()">
+    {% for c, text in leagues.items() %}
+    <option value="{{ c }}"{% if c == code %} selected{% endif %}>{{ text }}</option>
+    {% endfor %}
+  </select>
+  <button class="quiet" type="submit">Show</button>
+</form>
+{% if problem %}
+<p class="card">{{ problem }}</p>
+{% else %}
+<div class="card scroll">
+<table class="data">
+  <tr><th>#</th><th class="team">Team</th><th>Attack</th><th>Defence</th><th>Overall</th><th>{{ weeks }} weeks</th></tr>
+  {% for r in rows %}
+  <tr><td>{{ loop.index }}</td>
+    <td class="team"><a href="{{ team_path(code, r.team) }}">{{ r.team }}</a>{% if not r.known %} *{% endif %}</td>
+    <td>{{ "%.2f"|format(r.attack) }}</td><td>{{ "%.2f"|format(r.defence) }}</td>
+    <td><b>{{ "%+.2f"|format(r.overall) }}</b></td>
+    <td>{% if r.arrow == "up" %}<span class="up">↑ {{ "%+.2f"|format(r.change) }}</span>{% elif r.arrow == "down" %}<span class="down">↓ {{ "%+.2f"|format(r.change) }}</span>{% elif r.arrow == "steady" %}<span class="steady">– same</span>{% else %}–{% endif %}</td></tr>
+  {% endfor %}
+</table>
+</div>
+<p class="sub">Example: attack 1.80 and defence 0.90 means the model expects this team to score
+  about 1.8 and let in about 0.9 a game against an average side of its league, so overall +0.90.
+  A team marked * has fewer than 10 matches behind its rating (usually just promoted), so its
+  numbers are rough. A change smaller than 0.05 shows as “same”.</p>
+{% endif %}
+{% endblock %}

@@ -230,3 +230,23 @@ def test_team_names_link_to_their_pages(tmp_path, football_db) -> None:
     assert 'href="/team/E0/T19"' in body(c.get(TABLE).text)
     page = body(c.get("/team/E0/T19").text)
     assert len(re.findall(r'href="/team/E0/T(?!19)[0-9]{2}"', page)) >= 10    # opponents link too
+
+
+# --- step 8b part 8: team ratings ------------------------------------------------------------------
+
+def test_the_ratings_page_ranks_teams_with_arrows(tmp_path, football_db) -> None:
+    from fpred.predict import Predictor
+    model = Predictor(football_db, tmp_path / "no_settings.json", "E0")
+    c = logged_in(owner_db=tmp_path / "owner.db", football_db=football_db, predictor=model)
+    assert 'href="/ratings"' in body(c.get("/leagues").text)
+    html = body(c.get("/ratings?league=E0").text)
+    for header in ("Attack", "Defence", "Overall", "4 weeks"):
+        assert header in html, header
+    teams = re.findall(r'<td class="team"><a [^>]*>([^<]+)</a>', html)
+    assert len(teams) == 20 and teams[0] == "T19" and teams[-1] == "T00"
+    assert re.search(r'class="(up|down|steady)"', html)
+    assert "goals let in" in html
+    fake = body(logged_in(owner_db=tmp_path / "o2.db", football_db=football_db).get(
+        "/ratings?league=E0").text)
+    assert "No ratings" in fake
+    assert client_for().get("/ratings").headers["location"] == "/login"

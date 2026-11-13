@@ -364,3 +364,12 @@ def test_count_over_gives_the_chance_at_any_line_and_matches_the_card(stat_paths
     assert lower > chance                                   # a lower line is easier to beat
     assert predictor.count_over("T10", "T09", "corners", 500.5, TODAY) is None
     assert predictor.count_over("T10", "T09", "woodwork", 0.5, TODAY) is None
+
+
+def test_goals_params_can_be_had_for_an_earlier_day_and_are_kept(paths) -> None:
+    predictor = make(paths)
+    now = predictor.goals_params(TODAY)
+    before = predictor.goals_params(date(2026, 5, 4))
+    assert now.as_of == TODAY and before.as_of == date(2026, 5, 4)
+    assert now.attack != before.attack
+    assert predictor.goals_params(date(2026, 5, 4)) is before            # kept, not refitted
