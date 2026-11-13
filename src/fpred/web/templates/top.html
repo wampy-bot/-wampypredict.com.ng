@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Top 10{% endblock %}
+{% block body %}
+<a class="back" href="/leagues">‹ Leagues</a>
+<h1>Top 10</h1>
+<p class="sub">Our most confident pick in each match of the next 7 days, for the three markets the
+  model is tested on, highest chance first. Only leagues where that market is labelled “tested:
+  beats guessing” count, and picks above 90% are left out because they pay next to nothing.
+  The chance is still only a chance: even the top of the list loses often.</p>
+{% for market, result in lists.items() %}
+<h2>{{ titles[market][0] }}</h2>
+{% for t in result.picks %}
+<a class="card fixture" href="{{ match_path(t.competition, t.home, t.away, t.match_date) }}">
+  <span class="time">{{ loop.index }}</span>
+  <span class="teams">{{ t.label }}
+    <span class="league">{{ flag(t.competition) }} {{ t.home }} v {{ t.away }} · {{ t.match_date|short_date }}{% if t.time %}, {{ t.time }}{% endif %}</span></span>
+  <span class="badge pick">{{ t.chance|percent }}</span>
+  <span class="go" aria-hidden="true">›</span>
+</a>
+{% else %}
+<p class="card">No tested pick for this market in the next 7 days{% if result.untested %}: in the
+  leagues playing, this market is labelled “not reliable yet”{% endif %}.</p>
+{% endfor %}
+{% if result.untested or result.too_short %}
+<p class="sub">{% if result.untested %}{{ result.untested }} {{ "match" if result.untested == 1 else "matches" }} left out because this market is “not reliable yet” in that league. {% endif %}{% if result.too_short %}{{ result.too_short }} left out because the pick was above 90%.{% endif %}</p>
+{% endif %}
+{% endfor %}
+{% if not games %}<p class="card">No games with a prediction in the next 7 days.</p>{% endif %}
+{% endblock %}

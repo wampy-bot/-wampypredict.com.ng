@@ -1,0 +1,45 @@
+"""Top 10 (spec 10.7, step 8b part 9): the most confident tested picks of the next 7 days."""
+
+from fpred.evaluate.report import BEATS, NOT_YET
+from fpred.predict import Card, Line, MatchPrediction
+from fpred.top import TOP_MARKETS, top_picks
+
+
+def prediction(home, chances: dict[str, float], verdict=BEATS) -> MatchPrediction:
+    lines = tuple(Line(k, f"{home} {k}", c, verdict) for k, c in chances.items())
+    return MatchPrediction(home, f"{home}-away", (Card("Any", lines, ()),), (), 1.0, 1.0, True)
+
+
+def fixture(home):
+    return {"competition": "E0", "match_date": "2026-06-06", "home_team": home,
+            "away_team": f"{home}-away", "time": "15:00"}
+
+
+GAMES = [
+    (fixture("A"), prediction("A", {"home": 0.62, "draw": 0.2, "away": 0.18, "over_2.5": 0.7,
+                                    "under_2.5": 0.3, "btts_yes": 0.55, "btts_no": 0.45})),
+    (fixture("B"), prediction("B", {"home": 0.95, "draw": 0.03, "away": 0.02})),  # too short
+    (fixture("C"), prediction("C", {"home": 0.25, "draw": 0.25, "away": 0.5, "over_2.5": 0.4,
+                                    "under_2.5": 0.6})),
+    (fixture("D"), prediction("D", {"home": 0.7, "draw": 0.2, "away": 0.1}, verdict=NOT_YET)),
+]
+
+
+def test_each_market_takes_the_best_tested_line_of_each_match_highest_first() -> None:
+    result = top_picks(GAMES, "result")
+    assert [(p.home, p.key) for p in result.picks] == [("A", "home"), ("C", "away")]
+    assert result.too_short == 1 and result.untested == 1
+    goals = top_picks(GAMES, "goals")
+    assert [(p.home, p.key, p.chance) for p in goals.picks] == [
+        ("A", "over_2.5", 0.7), ("C", "under_2.5", 0.6)]
+    assert [p.key for p in top_picks(GAMES, "btts").picks] == ["btts_yes"]
+
+
+def test_only_ten_are_kept_and_the_markets_are_named() -> None:
+    many = [(fixture(f"T{n}"), prediction(f"T{n}", {"home": 0.4 + n / 100, "draw": 0.3,
+                                                    "away": 0.3 - n / 100}))
+            for n in range(15)]
+    picks = top_picks(many, "result").picks
+    assert len(picks) == 10 and picks[0].home == "T14"
+    assert set(TOP_MARKETS) == {"result", "goals", "btts"}
+    assert top_picks([], "goals").picks == ()

@@ -26,6 +26,7 @@ from fpred.research.referees import REFEREE_LEAGUES
 from fpred.research.streaks import STREAKS, Streak
 from fpred.research.tables import sort_stats
 from fpred.sources.base import SourceError
+from fpred.top import TOP_MARKETS, top_picks
 
 TABS: dict[str, str] = {"table": "Table", "fixtures": "Fixtures", "results": "Results",
                         "stats": "Stats", "streaks": "Streaks"}
@@ -263,6 +264,23 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
                 problem = f"No ratings yet: {exc}."
         return page("ratings.html", nav="leagues", code=code, leagues=LEAGUES, rows=rows,
                     problem=problem, weeks=RATING_WEEKS)
+
+    @app.get("/top")
+    def top(request: Request) -> Response:
+        if not ctx.signed_in(request):
+            return go("/login")
+        found = research()
+        games = []
+        for r in week_rows():
+            if r["started"]:
+                continue
+            prediction = cached_prediction(found, ctx.predictors, r["competition"],
+                                           r["home_team"], r["away_team"], ctx.today())
+            if prediction is not None:
+                games.append((r, prediction))
+        lists = {market: top_picks(games, market) for market in TOP_MARKETS}
+        return page("top.html", nav="leagues", lists=lists, titles=TOP_MARKETS,
+                    games=len(games), match_path=ctx.match_path)
 
     @app.get("/leagues")
     def leagues(request: Request) -> Response:

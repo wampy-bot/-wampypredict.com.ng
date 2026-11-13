@@ -1,0 +1,64 @@
+"""Top 10 (spec 10.7, step 8b part 9): for each tested market, the next 7 days' most confident
+picks. A match's pick is its likeliest line in that market; it counts only where the market is
+"tested: beats guessing" in that league, and a pick above the Quick slip's 90% cap is left out
+(it pays next to nothing) rather than swapped for a less likely line.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+
+from fpred.evaluate.report import BEATS
+from fpred.predict import MatchPrediction
+from fpred.quick import TOO_SHORT
+
+TOP_N = 10
+TOP_MARKETS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "result": ("Match result", ("home", "draw", "away")),
+    "goals": ("Over or under 2.5 goals", ("over_2.5", "under_2.5")),
+    "btts": ("Both teams to score", ("btts_yes", "btts_no")),
+}
+
+
+@dataclass(frozen=True)
+class TopPick:
+    competition: str
+    match_date: str
+    time: str
+    home: str
+    away: str
+    key: str
+    label: str
+    chance: float
+
+
+@dataclass(frozen=True)
+class TopList:
+    picks: tuple[TopPick, ...] = field(default_factory=tuple)
+    untested: int = 0      # matches where this market is "not reliable yet"
+    too_short: int = 0     # matches whose pick was above the cap
+
+
+def top_picks(games: Iterable[tuple[dict, MatchPrediction]], market: str,
+              n: int = TOP_N, cap: float = TOO_SHORT) -> TopList:
+    """``games``: (fixture row, prediction) pairs of matches still to be played."""
+    keys = TOP_MARKETS[market][1]
+    picks, untested, too_short = [], 0, 0
+    for fixture, prediction in games:
+        lines = [line for card in prediction.cards for line in card.lines if line.key in keys]
+        if not lines:
+            continue
+        tested = [line for line in lines if line.verdict == BEATS]
+        if not tested:
+            untested += 1
+            continue
+        best = max(tested, key=lambda line: line.chance)
+        if best.chance > cap:
+            too_short += 1
+            continue
+        picks.append(TopPick(fixture["competition"], fixture["match_date"],
+                             fixture.get("time", ""), fixture["home_team"],
+                             fixture["away_team"], best.key, best.label, best.chance))
+    picks.sort(key=lambda p: (-p.chance, p.match_date, p.home))
+    return TopList(tuple(picks[:n]), untested, too_short)
