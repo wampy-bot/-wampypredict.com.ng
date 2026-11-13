@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}{{ s.team }}{% endblock %}
+{% macro rate(x) %}{{ "–" if x is none else "%.1f"|format(x) }}{% endmacro %}
+{% macro share(x) %}{{ "–" if x is none else (x * 100)|round|int }}{% endmacro %}
+{% macro record(r) %}{{ r.won }}-{{ r.drawn }}-{{ r.lost }}, goals {{ r.gf }}-{{ r.ga }}, {{ r.points }} pts from {{ r.games }}{% endmacro %}
+{% block body %}
+<a class="back" href="/league/{{ code|urlencode }}">‹ {{ league_name }}</a>
+<h1 class="withflag">{{ flag(code) }}{{ s.team }}</h1>
+<p class="sub">{{ league_name }}, {{ s.season }}: {{ s.position }}{{ "st" if s.position % 10 == 1 and s.position != 11 else "nd" if s.position % 10 == 2 and s.position != 12 else "rd" if s.position % 10 == 3 and s.position != 13 else "th" }} in our table.</p>
+
+<section class="card">
+  <h3>Form</h3>
+  <div class="formrow">{% for x in s.form %}<span class="fbox {{ x|lower }}">{{ x }}</span>{% endfor %}</div>
+  <p class="sub">Last {{ s.form|length }} league games, newest first.</p>
+  <div class="line"><span class="what">At home</span><span class="odds">{{ record(s.home) }}</span></div>
+  <div class="line"><span class="what">Away</span><span class="odds">{{ record(s.away) }}</span></div>
+</section>
+
+<h2>Next games</h2>
+{% for m in upcoming %}
+<a class="card fixture" href="{{ m.path }}">
+  <span class="time">{{ m.time or "–" }}</span>
+  <span class="teams">{{ m.home_team }} v {{ m.away_team }}
+    <span class="league">{{ m.match_date|short_date }}{% if m.pick %} · our pick: {{ m.pick[0] }} {{ m.pick[1]|percent }}{% endif %}</span></span>
+  <span class="go" aria-hidden="true">›</span>
+</a>
+{% else %}
+<p class="card">No game in the next 7 days. The fixture list only reaches about a week ahead,
+  so usually one game shows here.</p>
+{% endfor %}
+
+<h2>Averages</h2>
+<section class="card">
+  {% set a = s.averages %}
+  <div class="line first"><span class="what">Goals scored a game</span><span class="chance">{{ rate(a.goals_for) }}</span></div>
+  <div class="line"><span class="what">Goals let in a game</span><span class="chance">{{ rate(a.goals_against) }}</span></div>
+  <div class="line"><span class="what">Both teams scored</span><span class="chance">{{ share(a.btts) }} in 100</span></div>
+  <div class="line"><span class="what">Over 2.5 goals</span><span class="chance">{{ share(a.over25) }} in 100</span></div>
+  <div class="line"><span class="what">Clean sheets</span><span class="chance">{{ share(a.clean_sheets) }} in 100</span></div>
+  <div class="line"><span class="what">Failed to score</span><span class="chance">{{ share(a.failed_to_score) }} in 100</span></div>
+  <div class="line"><span class="what">Corners for / against a game</span><span class="chance">{{ rate(a.corners_for) }} / {{ rate(a.corners_against) }}</span></div>
+  <div class="line"><span class="what">Yellow cards a game</span><span class="chance">{{ rate(a.yellows_for) }}</span></div>
+  <div class="line"><span class="what">Fouls a game</span><span class="chance">{{ rate(a.fouls_for) }}</span></div>
+  <p class="why">This season's {{ a.games }} league games, home and away together. Past games,
+    not predictions.</p>
+</section>
+
+<h2>Streaks</h2>
+<section class="card">
+  {% for st in s.streaks %}
+  <div class="line{% if loop.first %} first{% endif %}"><span class="what">{{ st.label }}{{ venues[st.venue] }}</span><span class="chance">{{ st.length }} games</span></div>
+  {% else %}
+  <p class="sub">No run of 3 games or more going right now.</p>
+  {% endfor %}
+</section>
+
+<h2>Last 10 results</h2>
+{% for g in s.last10 %}
+<div class="card result">
+  <span class="when">{{ g.date|short_date }}</span>
+  <span class="teams">{{ "v" if g.venue == "home" else "at" }} <a href="{{ team_path(code, g.opponent) }}">{{ g.opponent }}</a> <b>{{ g.score }}</b></span>
+  <span class="fbox {{ g.result|lower }}">{{ g.result }}</span>
+</div>
+{% endfor %}
+<p class="sub">Scores are {{ s.team }}'s goals first. "v" is a home game, "at" an away game.</p>
+{% endblock %}

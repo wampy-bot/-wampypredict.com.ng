@@ -202,3 +202,31 @@ def test_the_match_page_shows_the_named_referees_numbers(tmp_path, football_db) 
     assert "games" in card and "Yellow cards a game" in card and "League average" in card
     assert "No stored games" in body(c.get("/match/E0/T05/T06/2026-06-06").text)
     assert "Referee:" not in body(c.get("/match/E0/T09/T10/2026-06-06").text)   # none named
+
+
+# --- part 5: team pages ---------------------------------------------------------------------------
+
+def test_the_team_page_has_form_results_records_averages_streaks_and_next_games(
+        tmp_path, football_db) -> None:
+    c = client(tmp_path, football_db)
+    html = body(c.get("/team/E0/T19").text)
+    for text in ("T19", "England: Premier League", "Last 10 results", "At home", "Away",
+                 "Averages", "Streaks", "Next games"):
+        assert text in html, text
+    form = html[html.index('class="formrow"'):]
+    assert len(re.findall(r'class="fbox [wdl]"', form[:form.index("</div>")])) == 5
+    assert html.count('class="card result"') == 10
+    assert 'href="/match/E0/T19/T00/2026-06-01"' in html and "home label" in html
+    whole = c.get("/team/E0/T19").text
+    assert "http" not in whole and "100%" not in whole and "sure" not in whole.lower()
+    assert c.get("/team/E0/Nobody").status_code == 404
+    assert c.get("/team/XX9/T19").status_code == 404
+    assert client_for().get("/team/E0/T19").headers["location"] == "/login"
+
+
+def test_team_names_link_to_their_pages(tmp_path, football_db) -> None:
+    c = client(tmp_path, football_db)
+    assert 'href="/team/E0/T19"' in body(c.get("/match/E0/T19/T00/2026-06-01").text)
+    assert 'href="/team/E0/T19"' in body(c.get(TABLE).text)
+    page = body(c.get("/team/E0/T19").text)
+    assert len(re.findall(r'href="/team/E0/T(?!19)[0-9]{2}"', page)) >= 10    # opponents link too

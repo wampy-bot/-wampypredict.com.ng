@@ -21,6 +21,7 @@ from fpred.research.referees import REFEREE_LEAGUES, RefereeStats, english, refe
     summarise
 from fpred.research.streaks import Streak, active_streaks
 from fpred.research.tables import TableRow, TeamStats, league_table, team_stats
+from fpred.research.team import TeamSummary, team_summary
 
 T = TypeVar("T")
 
@@ -109,6 +110,10 @@ class Research:
             games = english(self.matches, (competition,))
             return summarise("League average", games) if len(games) else None
         return self.memo(("referee average", competition), work)
+
+    def team(self, competition: str, team: str) -> TeamSummary | None:
+        return self.memo(("team", competition, team),
+                         lambda: team_summary(self.season_rows(competition), team))
 
 
 class ResearchCache:

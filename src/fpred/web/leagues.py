@@ -179,6 +179,24 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
                     window=window, windows=REFEREE_WINDOWS, columns=REFEREE_COLUMNS, sort=sort,
                     order=order, link=link_maker("/referees", current), no_data=_NO_DATA)
 
+    @app.get("/team/{code}/{team}")
+    def team_page(request: Request, code: str, team: str) -> Response:
+        if not ctx.signed_in(request):
+            return go("/login")
+        found = research()
+        summary = found.team(code, team) if found is not None and code in LEAGUES else None
+        if summary is None:
+            return message(404, "Team", f"No results stored this season for {team} in that "
+                                        "league.")
+        upcoming = [r for r in week_rows() if r["competition"] == code and not r["started"]
+                    and team in (r["home_team"], r["away_team"])][:3]
+        for r in upcoming:
+            r["pick"] = main_pick(predict(code, r["home_team"], r["away_team"]))
+            r["path"] = ctx.match_path(code, r["home_team"], r["away_team"], r["match_date"])
+        return page("team.html", nav="leagues", s=summary, code=code,
+                    league_name=LEAGUES[code], upcoming=upcoming,
+                    venues={"all": "", "home": " (home only)", "away": " (away only)"})
+
     @app.get("/leagues")
     def leagues(request: Request) -> Response:
         if not ctx.signed_in(request):
