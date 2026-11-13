@@ -21,7 +21,10 @@ Personal app that turns free football data into honest match probabilities. Desi
 - Leagues and their page names live in `src/fpred/leagues.py`.
 - Pages: `src/fpred/web/app.py` (games, match, slip, report) and `src/fpred/web/extra.py`
   (Quick slip, Tools, same-match builder; spec 10.6). The look is all in
-  `src/fpred/web/templates/base.html`.
+  `src/fpred/web/templates/base.html`. League pages, research tables, streaks, referees and
+  team pages: `src/fpred/web/leagues.py`, with the numbers from `src/fpred/research/` (spec
+  10.7). Their tables go through `ResearchCache` (worked out once per day and database update);
+  keep new tables on it so the pages stay fast.
 - Phone pages: `uv run fpred serve` (prints the address for the phone; `--port 8010` if 8000 is taken).
   PIN and cookie secret: `FPRED_PIN` and `FPRED_SECRET` in `.env`; without a PIN it makes one per run.
 
@@ -56,6 +59,9 @@ Personal app that turns free football data into honest match probabilities. Desi
   `src/fpred/evaluate/counts.py`), never one per line; bump `COUNT_MODEL_VERSION` there whenever
   `src/fpred/models/counts.py` changes. Woodwork has no data, so it shows no number.
 - Forebet's picks are typed by the owner on the match page. Never fetch or scrape Forebet.
+- League pages use only our stored football-data.co.uk results and our model. Never fetch from
+  statz.ai or any other site, and copy no other app's names, text, logo or layout.
+- Shares in research tables are whole numbers under a "%" heading (no "100%" in a page).
 - Forebet picks, "I disagree" flags and typed odds are accepted only before kickoff
   (`open_fixture` in `src/fpred/web/app.py`); keep it that way or the report card can be gamed.
 - Page tests assert that "100%", "sure" and (on the slip) "safe" never appear in the HTML,

@@ -375,8 +375,30 @@ streak counts this season's league games only. Percentages in tables are whole n
 "%" heading. The tables are worked out the first time a page needs them after each daily update
 (the database file changes) and then reused, so pages stay fast.
 
-**Step 8b:** named by the owner on 2026-11-13 but not described yet. To be written down with
-the owner before it is built.
+Built notes: the referee numbers cover the last three stored seasons by default (switch to this
+season), both teams together, beside the league average on the match page. A team page lists
+the next games from the fixture list, which reaches about a week ahead, so usually one shows.
+On the Games page the whole card opens the match page, so team names link from the match page,
+the league tables, results, stats, research tables, streaks and team pages.
+
+**Step 8b** **(owner, 2026-11-13)**, same rules:
+
+6. **Fixtures page:** switch By league / By time; a day strip with ← Today → arrows; the last 5
+   form boxes beside each team; a small badge with our main pick.
+7. **Match page in tabs:** Preview (our pick, key facts, form boxes, head-to-head) | Stats (both
+   teams' averages side by side: home team at home, away team away) | Projections (every market
+   with its chance and fair odds, marked tested or "not tested yet") | Bets (typed odds, value
+   only for tested markets, add to slip, same-match builder). The Forebet boxes and the referee
+   box stay.
+8. **Team ratings:** per league, the model's attack, defence and overall ratings ranked, with an
+   up or down arrow for the change over the last 4 weeks.
+9. **Top 10:** next 7 days, our 10 most confident picks for each tested market (match result,
+   over/under 2.5, both teams to score), with the same 90% cap as Quick slip, each linked to its
+   match.
+10. **Hot and cold:** teams whose last 6 games' points or goals are well above or below what our
+    ratings expected, with a plain note that form can be luck and the model already counts it.
+11. **Phone app icon:** a web app manifest and an icon, so Chrome's "Add to Home screen" gives a
+    proper icon and opens full screen. Full install and offline use need an https server, later.
 
 ## 11. Build order (design call)
 
@@ -510,8 +532,11 @@ Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
    repeats that bookmakers were more accurate than the model in testing.
 8. Champions League and Europa League.
 8a. Leagues, research tables, streaks, referees and team pages (section 10.7)
-   **(owner, 2026-11-13)**. Being built 2026-11-13, one commit per part.
-8b. Not described yet (section 10.7).
+   **(owner, 2026-11-13)**. **Built** 2026-11-13, one commit per part. New code:
+   `src/fpred/research/` (data, tables, streaks, referees, team, and `cache.py`, which works the
+   tables out once per day and database update) and `src/fpred/web/leagues.py`.
+8b. Fixtures by time, match page tabs, team ratings, top 10, hot and cold, phone app icon
+   (section 10.7) **(owner, 2026-11-13)**.
 9. Tier-2 countries.
 10. Later idea **(owner, 2026-11-08)**: a "Jarvis"-style assistant inside the app that answers
     plain-language questions ("which matches this weekend look best for over 2.5?", "build a
