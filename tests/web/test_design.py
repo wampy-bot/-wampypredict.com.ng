@@ -10,7 +10,8 @@ PAGES = ("/", "/?day=week", "/slip", "/quick", "/tools", "/report",
          "/match/E0/T19/T00/2026-06-01", "/tools/split", "/tools/join", "/tools/odds",
          "/tools/returns", "/tools/hedge", "/tools/dutching", "/tools/stake", "/tools/compare",
          "/tools/trends", "/match/E0/T19/T00/2026-06-01/builder", "/leagues", "/league/E0",
-         "/league/E0?tab=fixtures", "/league/E0?tab=stats", "/research")
+         "/league/E0?tab=fixtures", "/league/E0?tab=stats", "/research", "/streaks",
+         "/league/E0?tab=streaks")
 
 
 def test_every_page_has_the_bottom_menu_with_its_own_item_lit(tmp_path) -> None:

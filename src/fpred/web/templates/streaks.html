@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Streaks{% endblock %}
+{% block body %}
+<a class="back" href="/leagues">‹ Leagues</a>
+<h1>Streaks</h1>
+<p class="sub">Runs still going: a team's latest league games in a row this season that share
+  something. These are past games, not predictions. A run ends as easily as it goes on, and the
+  model already counts these games.</p>
+<nav class="chips" aria-label="Where">
+  {% for id, text in venues.items() %}
+  <a href="{{ link(venue=id) }}"{% if id == venue %} class="on" aria-current="page"{% endif %}>{{ text }}</a>
+  {% endfor %}
+</nav>
+<form class="card" method="get" action="/streaks">
+  <input type="hidden" name="venue" value="{{ venue }}">
+  <label for="league">League</label>
+  <select id="league" name="league" onchange="this.form.submit()">
+    <option value="all">All leagues</option>
+    {% for code, text in leagues.items() %}
+    <option value="{{ code }}"{% if code == league %} selected{% endif %}>{{ text }}</option>
+    {% endfor %}
+  </select>
+  <label for="kind">Type</label>
+  <select id="kind" name="kind" onchange="this.form.submit()">
+    <option value="all">Every type</option>
+    {% for id, text in kinds.items() %}
+    <option value="{{ id }}"{% if id == kind %} selected{% endif %}>{{ text }}</option>
+    {% endfor %}
+  </select>
+  <label for="min">At least this many games</label>
+  <select id="min" name="min" onchange="this.form.submit()">
+    {% for n in lengths %}
+    <option value="{{ n }}"{% if n == minimum %} selected{% endif %}>{{ n }}</option>
+    {% endfor %}
+  </select>
+  <button class="quiet" type="submit">Show</button>
+</form>
+{% if not ready %}
+<p class="card">{{ no_data }}</p>
+{% else %}
+{% include "streak_rows.html" %}
+{% if capped %}<p class="sub">Only the {{ rows|length }} longest are shown. Choose a league or a
+  type to see the rest.</p>{% endif %}
+{% endif %}
+<p class="sub">Types: {{ kinds.values()|join(", ") }}. "Unbeaten" includes wins, and "Without a
+  win" includes losses, so one run can show under two types.</p>
+{% endblock %}

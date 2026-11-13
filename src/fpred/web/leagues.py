@@ -19,11 +19,15 @@ from fpred.leagues import LEAGUES
 from fpred.predict import MatchPrediction
 from fpred.research.cache import Research
 from fpred.research.data import VENUES, WINDOW_NAMES
+from fpred.research.streaks import STREAKS, Streak
 from fpred.research.tables import sort_stats
 from fpred.sources.base import SourceError
 
 TABS: dict[str, str] = {"table": "Table", "fixtures": "Fixtures", "results": "Results",
-                        "stats": "Stats"}
+                        "stats": "Stats", "streaks": "Streaks"}
+STREAK_VENUES: dict[str, str] = {"all": "Overall", "home": "Home only", "away": "Away only"}
+STREAK_LENGTHS: tuple[int, ...] = (2, 3, 4, 5, 6, 8, 10)
+MAX_STREAK_ROWS = 300
 RECENT_RESULTS = 30
 _RESULT_KEYS = ("home", "draw", "away")
 # (field, header, kind): kind "share" shows a whole-number percent, "rate" one decimal
@@ -102,6 +106,51 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
         except (ValueError, KeyError):
             return None
 
+    def next_matches() -> dict[tuple[str, str], dict]:
+        """Each team's next game that has not started, from the fixture list."""
+        out: dict[tuple[str, str], dict] = {}
+        for r in week_rows():
+            if r["started"]:
+                continue
+            path = ctx.match_path(r["competition"], r["home_team"], r["away_team"],
+                                  r["match_date"])
+            for team, opponent, where in ((r["home_team"], r["away_team"], "home"),
+                                          (r["away_team"], r["home_team"], "away")):
+                out.setdefault((r["competition"], team), {
+                    "opponent": opponent, "where": where, "date": r["match_date"],
+                    "time": r["time"], "path": path})
+        return out
+
+    def streak_rows(found: Research, codes: list[str], venue: str, minimum: int,
+                    kind: str = "all") -> list[tuple[Streak, dict | None]]:
+        upcoming = next_matches()
+        kept = [s for s in found.streaks(codes, venue)
+                if s.length >= minimum and (kind == "all" or s.kind == kind)]
+        return [(s, upcoming.get((s.competition, s.team))) for s in kept[:MAX_STREAK_ROWS]]
+
+    @app.get("/streaks")
+    def streaks(request: Request) -> Response:
+        if not ctx.signed_in(request):
+            return go("/login")
+        q = request.query_params
+        league_code = q.get("league") if q.get("league") in LEAGUES else "all"
+        kind = q.get("kind") if q.get("kind") in STREAKS else "all"
+        venue = q.get("venue") if q.get("venue") in STREAK_VENUES else "all"
+        minimum = int(q["min"]) if q.get("min", "").isdigit() else 3
+        minimum = max(1, min(minimum, 38))
+        current = {"league": league_code, "kind": kind, "venue": venue, "min": str(minimum)}
+        found = research()
+        rows = []
+        if found is not None:
+            codes = list(LEAGUES) if league_code == "all" else [league_code]
+            rows = streak_rows(found, codes, venue, minimum, kind)
+        return page("streaks.html", nav="leagues", ready=found is not None, rows=rows,
+                    league=league_code, leagues=LEAGUES, kind=kind,
+                    kinds={k: v[0] for k, v in STREAKS.items()}, venue=venue,
+                    venues=STREAK_VENUES, minimum=minimum, lengths=STREAK_LENGTHS,
+                    link=link_maker("/streaks", current), no_data=_NO_DATA,
+                    capped=len(rows) >= MAX_STREAK_ROWS)
+
     @app.get("/leagues")
     def leagues(request: Request) -> Response:
         if not ctx.signed_in(request):
@@ -147,6 +196,8 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
                                columns=STAT_COLUMNS, sort=sort, order=order)
             elif tab == "results":
                 context["results"] = recent_results(found, code)
+            elif tab == "streaks":
+                context["rows"] = streak_rows(found, [code], "all", 3)
         if tab == "fixtures":
             fixtures = [r for r in week_rows() if r["competition"] == code]
             for r in fixtures:

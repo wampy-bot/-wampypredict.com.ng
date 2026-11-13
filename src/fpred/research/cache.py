@@ -17,6 +17,7 @@ import pandas as pd
 
 from fpred.db.connection import connect
 from fpred.research.data import WINDOWS, load_matches, team_rows
+from fpred.research.streaks import Streak, active_streaks
 from fpred.research.tables import TableRow, TeamStats, league_table, team_stats
 
 T = TypeVar("T")
@@ -79,6 +80,12 @@ class Research:
         key = ("stats", tuple(competitions), venue, window)
         return self.memo(key, lambda: team_stats(self.all_season_rows(competitions), venue,
                                                  WINDOWS.get(window)))
+
+    def streaks(self, competitions: Sequence[str], venue: str = "all") -> list[Streak]:
+        """Every active streak (one game or more) this season; callers keep the long ones."""
+        key = ("streaks", tuple(competitions), venue)
+        return self.memo(key, lambda: active_streaks(self.all_season_rows(competitions), venue,
+                                                     min_length=1))
 
 
 class ResearchCache:

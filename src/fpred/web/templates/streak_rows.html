@@ -1,0 +1,14 @@
+{% if not rows %}
+<p class="card">No streaks this long right now.</p>
+{% else %}
+<div class="card scroll">
+<table class="data">
+  <tr><th class="team">Team</th><th>Streak</th><th>Games</th><th class="team">Next match</th></tr>
+  {% for s, nxt in rows %}
+  <tr><td class="team">{{ flag(s.competition) }} <a href="{{ team_path(s.competition, s.team) }}">{{ s.team }}</a></td>
+    <td class="kind">{{ s.label }}</td><td class="len">{{ s.length }}</td>
+    <td class="next">{% if nxt %}<a href="{{ nxt.path }}">v {{ nxt.opponent }} ({{ nxt.where }}), {{ nxt.date|short_date }}</a>{% else %}no game in the next 7 days{% endif %}</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% endif %}

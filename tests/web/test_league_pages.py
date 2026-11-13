@@ -141,3 +141,38 @@ def test_research_tables_sort_and_filter_by_league_and_window(tmp_path, football
     assert re.search(r'<td class="team">.*?</td>\s*<td>E0</td>\s*<td>6</td>', last6, re.S)
     assert "England: Premier League" in body(c.get("/research").text)  # league filter options
     assert client_for().get("/research").headers["location"] == "/login"
+
+
+# --- part 3: streaks -----------------------------------------------------------------------------
+
+def test_the_streaks_page_lists_active_streaks_with_filters(tmp_path, football_db) -> None:
+    c = client(tmp_path, football_db)
+    assert 'href="/streaks"' in body(c.get("/leagues").text)
+    html = body(c.get("/streaks").text)
+    for text in ("Wins", "Unbeaten", "Without a win", "Over 2.5 goals", "Scored in every game",
+                 "Overall", "Home only", "Away only", "this season"):
+        assert text in html, text
+    lengths = [int(n) for n in re.findall(r'<td class="len">(\d+)</td>', html)]
+    assert lengths and min(lengths) >= 3 and lengths == sorted(lengths, reverse=True)
+    longer = body(c.get("/streaks?min=6").text)
+    assert all(int(n) >= 6 for n in re.findall(r'<td class="len">(\d+)</td>', longer))
+    wins = body(c.get("/streaks?kind=wins&min=1").text)
+    kinds = set(re.findall(r'<td class="kind">([^<]+)</td>', wins))
+    assert kinds == {"Wins"}
+    assert re.findall(r'<td class="len">', body(c.get("/streaks?league=SP1").text)) == []
+    assert client_for().get("/streaks").headers["location"] == "/login"
+
+
+def test_streaks_show_each_teams_next_match(tmp_path, football_db) -> None:
+    html = body(client(tmp_path, football_db).get("/streaks?min=1&kind=scored").text)
+    row = html[html.index('<a href="/team/E0/T19">'):]
+    row = row[:row.index("</tr>")]
+    assert 'href="/match/E0/T19/T00/2026-06-01"' in row and "T00" in row
+    assert "no game in the next 7 days" in html                 # T02 has no fixture
+
+
+def test_the_league_page_has_a_streaks_tab(tmp_path, football_db) -> None:
+    html = body(client(tmp_path, football_db).get(TABLE + "?tab=streaks").text)
+    assert 'aria-current="page">Streaks' in html
+    assert re.findall(r'<td class="len">(\d+)</td>', html)
+    assert 'href="/streaks?league=E0"' in html

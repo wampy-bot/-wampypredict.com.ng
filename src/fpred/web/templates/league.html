@@ -67,6 +67,11 @@
 <p class="sub">The newest {{ results|length }} results. A tick or cross appears only where a
   prediction was frozen before kickoff.</p>
 
+{% elif tab == "streaks" %}
+<p class="sub">Streaks of 3 games or more still going this season, overall.
+  <a class="back" href="/streaks?league={{ code|urlencode }}">More choices ›</a></p>
+{% include "streak_rows.html" %}
+
 {% elif tab == "stats" %}
 {{ switch("venue", venues, venue) }}
 {{ switch("window", windows, window) }}
