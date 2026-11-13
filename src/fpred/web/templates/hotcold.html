@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Hot and cold{% endblock %}
+{% macro table(rows) %}
+<div class="card scroll">
+<table class="data">
+  <tr><th class="team">Team</th><th>Games</th><th>Points</th><th>Expected</th><th>Goal diff.</th><th>Expected</th><th>League</th></tr>
+  {% for c in rows %}
+  <tr><td class="team"><a href="{{ team_path(c.competition, c.team) }}">{{ c.team }}</a></td><td>{{ c.games }}</td>
+    <td><b>{{ c.points }}</b></td><td>{{ "%.1f"|format(c.expected_points) }}</td>
+    <td><b>{{ "%+d"|format(c.goals_for - c.goals_against) }}</b></td><td>{{ "%+.1f"|format(c.expected_for - c.expected_against) }}</td>
+    <td>{{ flag(c.competition) }}</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% endmacro %}
+{% block body %}
+<a class="back" href="/leagues">‹ Leagues</a>
+<h1>Hot and cold</h1>
+<p class="note">Form can be luck: a few lucky or unlucky games make a big gap. Our model
+  already counts these games in today's ratings, so a hot or cold run is not a reason on its
+  own to back or oppose a team.</p>
+<p class="sub">Each team's last {{ last }} league games against what our ratings expected before
+  those games (ratings fitted only on earlier matches). A team shows here when it took at least
+  {{ points_gap|int }} points more or fewer than expected, or its goal difference was at least
+  {{ goals_gap|int }} better or worse.</p>
+<form class="card" method="get" action="/hotcold">
+  <label for="league">League</label>
+  <select id="league" name="league" onchange="this.form.submit()">
+    <option value="all">All leagues</option>
+    {% for c, text in leagues.items() %}
+    <option value="{{ c }}"{% if c == league %} selected{% endif %}>{{ text }}</option>
+    {% endfor %}
+  </select>
+  <button class="quiet" type="submit">Show</button>
+</form>
+<h2>Hotter than expected</h2>
+{% if hot %}{{ table(hot) }}{% else %}<p class="card">No team is well above what was expected.</p>{% endif %}
+<h2>Colder than expected</h2>
+{% if cold %}{{ table(cold) }}{% else %}<p class="card">No team is well below what was expected.</p>{% endif %}
+{% if missing %}
+<p class="sub">Left out ({{ missing|join(", ") }}): no stored results this season, or the model is
+  not set up for that league.</p>
+{% endif %}
+{% endblock %}

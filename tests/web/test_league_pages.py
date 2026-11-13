@@ -267,3 +267,21 @@ def test_the_top_10_page_lists_tested_picks_linked_to_their_matches(tmp_path) ->
     assert 'class="card fixture"' not in untested and "not reliable yet" in untested
     assert 'href="/top"' in body(c.get("/leagues").text) or 'href="/top"' in c.get("/quick").text
     assert client_for().get("/top").headers["location"] == "/login"
+
+
+# --- step 8b part 10: hot and cold -------------------------------------------------------------------
+
+def test_the_hot_and_cold_page_compares_form_with_the_ratings(tmp_path, football_db) -> None:
+    from fpred.predict import Predictor
+    model = Predictor(football_db, tmp_path / "no_settings.json", "E0")
+    c = logged_in(owner_db=tmp_path / "owner.db", football_db=football_db, predictor=model)
+    assert 'href="/hotcold"' in body(c.get("/leagues").text)
+    html = body(c.get("/hotcold?league=E0").text)
+    assert "Hotter than expected" in html and "Colder than expected" in html
+    assert "luck" in html and "already counts" in html
+    for row in re.findall(r'<td class="team"><a [^>]*>[^<]+</a></td>\s*<td>(\d+)</td>', html):
+        assert int(row) == 6                                    # last 6 games each
+    fake = body(logged_in(owner_db=tmp_path / "o2.db", football_db=football_db).get(
+        "/hotcold").text)
+    assert "not set up" in fake
+    assert client_for().get("/hotcold").headers["location"] == "/login"

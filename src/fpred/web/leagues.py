@@ -21,6 +21,7 @@ from fpred.leagues import LEAGUES
 from fpred.predict import MatchPrediction
 from fpred.research.cache import Research
 from fpred.research.data import VENUES, WINDOW_NAMES
+from fpred.research.form import GOALS_GAP, LAST, POINTS_GAP, form_checks, window_start
 from fpred.research.ratings import team_ratings
 from fpred.research.referees import REFEREE_LEAGUES
 from fpred.research.streaks import STREAKS, Streak
@@ -281,6 +282,35 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
         lists = {market: top_picks(games, market) for market in TOP_MARKETS}
         return page("top.html", nav="leagues", lists=lists, titles=TOP_MARKETS,
                     games=len(games), match_path=ctx.match_path)
+
+    @app.get("/hotcold")
+    def hot_and_cold(request: Request) -> Response:
+        if not ctx.signed_in(request):
+            return go("/login")
+        league_code = request.query_params.get("league")
+        league_code = league_code if league_code in LEAGUES else "all"
+        found = research()
+        checks, missing = [], []
+        for code in (list(LEAGUES) if league_code == "all" else [league_code]):
+            predictor = ctx.predictors.get(code)
+            if found is None or found.season(code) is None or predictor is None \
+                    or not hasattr(predictor, "goals_params"):
+                missing.append(code)
+                continue
+
+            def work(code: str = code, predictor=predictor) -> list:
+                rows = found.season_rows(code)
+                start = window_start(rows)
+                return [] if start is None else form_checks(rows, predictor.goals_params(start))
+            try:
+                checks.extend(found.memo(("form", code), work))
+            except ValueError:
+                missing.append(code)
+        hot = sorted((c for c in checks if c.heat == "hot"), key=lambda c: -c.points_gap)
+        cold = sorted((c for c in checks if c.heat == "cold"), key=lambda c: c.points_gap)
+        return page("hotcold.html", nav="leagues", hot=hot, cold=cold, league=league_code,
+                    leagues=LEAGUES, missing=[LEAGUES[c] for c in missing], last=LAST,
+                    points_gap=POINTS_GAP, goals_gap=GOALS_GAP, checked=len(checks))
 
     @app.get("/leagues")
     def leagues(request: Request) -> Response:
