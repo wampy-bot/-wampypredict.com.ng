@@ -198,6 +198,19 @@ table.data td.team a { color: var(--ink); }
   margin-left: 2px; text-align: center; font-size: .72rem; font-weight: 800; color: #ffffff; }
 .fbox.w { background: var(--win); } .fbox.d { background: var(--level); }
 .fbox.l { background: var(--loss); }
+.fbox.sm { width: 15px; height: 15px; line-height: 15px; font-size: .58rem; border-radius: 4px;
+  margin-left: 1px; }
+.forms { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.forms .vs { color: var(--soft); font-size: .7rem; font-weight: 400; }
+.badge.pick { align-self: center; background: var(--tint); color: var(--pitch); white-space: nowrap;
+  font-weight: 800; }
+.daystrip { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 0 0 8px; }
+.daystrip .arrow { min-width: 48px; min-height: 44px; display: flex; align-items: center;
+  justify-content: center; border-radius: 14px; background: var(--card);
+  border: 1px solid var(--line); font-size: 1.2rem; font-weight: 800; color: var(--pitch); }
+.daystrip .arrow.off { opacity: .35; }
+.daystrip .day { font-weight: 800; font-size: 1.05rem; }
 .result { display: flex; gap: 12px; align-items: center; }
 .result .when { color: var(--soft); min-width: 5.5rem; font-size: .85rem; }
 .result .teams { flex: 1; }

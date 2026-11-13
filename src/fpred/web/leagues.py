@@ -8,7 +8,9 @@ already has.
 
 from __future__ import annotations
 
+from datetime import date
 from types import SimpleNamespace
+from typing import NamedTuple
 from urllib.parse import quote, urlencode
 
 from fastapi import FastAPI, Request
@@ -71,8 +73,18 @@ def team_path(competition: str, team: str) -> str:
     return f"/team/{quote(competition, safe='')}/{quote(team, safe='')}"
 
 
-def main_pick(prediction: MatchPrediction | None) -> tuple[str, float] | None:
-    """The likeliest of home win, draw and away win: (label, chance)."""
+class MainPick(NamedTuple):
+    label: str
+    chance: float
+    key: str            # "home", "draw" or "away"
+
+    @property
+    def side(self) -> str:
+        return {"home": "Home", "draw": "Draw", "away": "Away"}[self.key]
+
+
+def main_pick(prediction: MatchPrediction | None) -> MainPick | None:
+    """The likeliest of home win, draw and away win."""
     if prediction is None:
         return None
     lines = [line for card in prediction.cards if card.title == "Match result"
@@ -80,7 +92,32 @@ def main_pick(prediction: MatchPrediction | None) -> tuple[str, float] | None:
     if not lines:
         return None
     best = max(lines, key=lambda line: line.chance)
-    return best.label, best.chance
+    return MainPick(best.label, best.chance, best.key)
+
+
+def cached_prediction(found: Research | None, predictors, code: str, home: str, away: str,
+                      today: date) -> MatchPrediction | None:
+    """Today's prediction for a match, kept with the day's tables so lists stay fast."""
+    def work() -> MatchPrediction | None:
+        try:
+            return predictors[code].predict(home, away, today)
+        except (ValueError, KeyError):
+            return None
+    return work() if found is None else found.memo(("prediction", code, home, away), work)
+
+
+def annotate_fixtures(found: Research | None, predictors, rows: list[dict],
+                      today: date) -> None:
+    """Add each fixture's form boxes (this season, newest first) and our main pick."""
+    forms: dict[str, dict[str, tuple[str, ...]]] = {}
+    for r in rows:
+        code = r["competition"]
+        if found is not None and code not in forms:
+            forms[code] = {line.team: line.form for line in found.table(code)}
+        r["home_form"] = forms.get(code, {}).get(r["home_team"], ())
+        r["away_form"] = forms.get(code, {}).get(r["away_team"], ())
+        r["pick"] = None if r["started"] else main_pick(
+            cached_prediction(found, predictors, code, r["home_team"], r["away_team"], today))
 
 
 def link_maker(base: str, current: dict[str, str]):
@@ -106,10 +143,7 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
         return rows
 
     def predict(code: str, home: str, away: str) -> MatchPrediction | None:
-        try:
-            return ctx.predictors[code].predict(home, away, ctx.today())
-        except (ValueError, KeyError):
-            return None
+        return cached_prediction(research(), ctx.predictors, code, home, away, ctx.today())
 
     def next_matches() -> dict[tuple[str, str], dict]:
         """Each team's next game that has not started, from the fixture list."""

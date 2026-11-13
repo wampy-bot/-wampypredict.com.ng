@@ -49,6 +49,7 @@ from fpred.value import Value, judge_value
 from fpred.research.cache import ResearchCache
 from fpred.web import extra, leagues
 from fpred.web.flags import flag
+from fpred.web.leagues import annotate_fixtures
 
 log = logging.getLogger(__name__)
 
@@ -228,16 +229,26 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
             if day.weekday() >= 5:
                 days.append((day.isoformat(), f"{day:%a} {day.day}", day))
         tabs = []
-        for tab_id, label, day in days:
+        def make(tab_id: str, label: str, day: date) -> dict:
             games = [r for r in rows if r["match_date"] == day.isoformat()]
             where = label.lower() if tab_id in ("today", "tomorrow") else (
                 "on " + _day_heading(day.isoformat()))
-            tabs.append({"id": tab_id, "label": label, "rows": games, "where": where})
-        tabs.append({"id": "week", "label": "Week", "rows": rows,
+            return {"id": tab_id, "label": label, "rows": games, "where": where, "date": day}
+
+        tabs = [make(*day) for day in days]
+        tabs.append({"id": "week", "label": "Week", "rows": rows, "date": None,
                      "where": f"in the next {DAYS_AHEAD} days"})
         chosen = next((t for t in tabs if t["id"] == wanted), None)
+        try:
+            asked = date.fromisoformat(wanted or "")
+        except ValueError:
+            asked = None
+        if chosen is None and asked is not None and 0 <= (asked - first).days < DAYS_AHEAD:
+            chosen = next((t for t in tabs if t["date"] == asked), None) or make(
+                asked.isoformat(), f"{asked:%a} {asked.day}", asked)
         if chosen is None:
             chosen = tabs[0] if tabs[0]["rows"] else tabs[-1]
+        chosen["open"] = sum(1 for r in chosen["rows"] if not r["started"])
         for tab in tabs:
             tab["open"] = sum(1 for r in tab["rows"] if not r["started"])
             tab["on"] = tab is chosen
@@ -299,6 +310,17 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
             log.warning("no fixtures: %s", exc)
             return message(200, "Games", _NO_FIXTURES)
         tabs, tab, rows = select_day(all_rows, request.query_params.get("day"))
+        view = "time" if request.query_params.get("view") == "time" else "league"
+        annotate_fixtures(research.get(today()) if research is not None else None,
+                                  predictors, rows, today())
+        strip = None
+        if tab["date"] is not None:
+            day, first = tab["date"], today()
+            strip = {"label": "Today" if day == first else "Tomorrow"
+                     if (day - first).days == 1 else f"{day:%a} {day.day} {day:%b}",
+                     "prev": (day - timedelta(days=1)).isoformat() if day > first else None,
+                     "next": (day + timedelta(days=1)).isoformat()
+                     if (day - first).days < DAYS_AHEAD - 1 else None}
         with owner() as conn:
             starred = store.favourites(conn)
         for r in rows:
@@ -315,7 +337,8 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         return page("index.html", leagues=leagues, favourites=[r for r in rows if r["fav"]],
                     day_heading=_day_heading, newest=_day_heading(newest) if newest else None,
                     tabs=tabs, tab=tab, any_games=bool(all_rows),
-                    started=sum(1 for r in rows if r["started"]))
+                    started=sum(1 for r in rows if r["started"]), view=view, strip=strip,
+                    by_time=rows, vq="&view=time" if view == "time" else "")
 
     @app.post("/favourite")
     async def favourite(request: Request) -> Response:
