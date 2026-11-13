@@ -105,3 +105,39 @@ def test_league_pages_refuse_unknown_leagues_and_say_when_there_is_no_data(tmp_p
     assert "results database" in c.get("/leagues").text
     assert c.get("/league/XX9").status_code == 404
     assert client_for().get(TABLE).headers["location"] == "/login"
+
+
+# --- part 2: research tables ---------------------------------------------------------------------
+
+def teams_in(html: str) -> list[str]:
+    return re.findall(r'<td class="team">.*?<a [^>]*>([^<]+)</a>', html)
+
+
+def test_research_tables_cover_btts_goals_corners_and_cards(tmp_path, football_db) -> None:
+    c = client(tmp_path, football_db)
+    leagues = body(c.get("/leagues").text)
+    assert 'href="/research"' in leagues
+    expected = {"btts": ("BTTS", "Failed to score", "Clean sheets"),
+                "goals": ("Over 1.5", "Over 2.5", "Over 3.5", "Goals a game"),
+                "corners": ("Corners for", "Corners against", "Total", "Over 9.5"),
+                "cards": ("Yellows", "Reds", "Fouls", "Cards in game")}
+    for table, headers in expected.items():
+        html = body(c.get(f"/research?table={table}").text)
+        for header in headers:
+            assert header in html, (table, header)
+        assert len(teams_in(html)) == 20, table
+        assert "class=\"flag\"" in html and "Past matches" in html
+        assert "100%" not in html
+
+
+def test_research_tables_sort_and_filter_by_league_and_window(tmp_path, football_db) -> None:
+    c = client(tmp_path, football_db)
+    first = teams_in(body(c.get("/research?table=corners&sort=corners_for").text))[0]
+    last = teams_in(body(c.get("/research?table=corners&sort=corners_for&order=asc").text))[-1]
+    assert first == last == "T19"                               # the most corners in the toy
+    assert teams_in(body(c.get("/research?table=goals&league=SP1").text)) == []
+    assert len(teams_in(body(c.get("/research?table=goals&league=E0").text))) == 20
+    last6 = body(c.get("/research?table=btts&window=last6").text)
+    assert re.search(r'<td class="team">.*?</td>\s*<td>E0</td>\s*<td>6</td>', last6, re.S)
+    assert "England: Premier League" in body(c.get("/research").text)  # league filter options
+    assert client_for().get("/research").headers["location"] == "/login"

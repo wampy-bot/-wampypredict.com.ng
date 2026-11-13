@@ -34,6 +34,26 @@ STAT_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("yellows_for", "Yellows", "rate"), ("fouls_for", "Fouls", "rate"),
     ("clean_sheets", "Clean sheets", "share"), ("failed_to_score", "Failed to score", "share"),
 )
+# research tables: name -> (title, default sort, columns)
+RESEARCH_TABLES: dict[str, tuple[str, str, tuple[tuple[str, str, str], ...]]] = {
+    "btts": ("Both teams to score", "btts", (
+        ("games", "P", "int"), ("btts", "BTTS", "share"),
+        ("failed_to_score", "Failed to score", "share"),
+        ("clean_sheets", "Clean sheets", "share"), ("goals_for", "GF", "rate"),
+        ("goals_against", "GA", "rate"))),
+    "goals": ("Goals", "over25", (
+        ("games", "P", "int"), ("avg_goals", "Goals a game", "rate"),
+        ("over15", "Over 1.5", "share"), ("over25", "Over 2.5", "share"),
+        ("over35", "Over 3.5", "share"))),
+    "corners": ("Corners", "corners_total", (
+        ("games", "P", "int"), ("corners_for", "Corners for", "rate"),
+        ("corners_against", "Corners against", "rate"), ("corners_total", "Total", "rate"),
+        ("corners_over95", "Over 9.5", "share"))),
+    "cards": ("Cards", "cards_total", (
+        ("games", "P", "int"), ("yellows_for", "Yellows", "rate"),
+        ("reds_for", "Reds", "rate2"), ("fouls_for", "Fouls", "rate"),
+        ("cards_total", "Cards in game", "rate"))),
+}
 _NO_DATA = ("This needs the results database on the PC, and it was not found or has no matches "
             "for this league. Run: uv run fpred load-history")
 
@@ -136,6 +156,33 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
                                            r["match_date"])
             context["fixtures"] = fixtures
         return page("league.html", nav="leagues", **context)
+
+    @app.get("/research")
+    def research_tables(request: Request) -> Response:
+        if not ctx.signed_in(request):
+            return go("/login")
+        q = request.query_params
+        table = q.get("table") if q.get("table") in RESEARCH_TABLES else "btts"
+        league_code = q.get("league") if q.get("league") in LEAGUES else "all"
+        window = q.get("window") if q.get("window") in WINDOW_NAMES else "season"
+        title, default_sort, columns = RESEARCH_TABLES[table]
+        fields = {field for field, _, _ in columns}
+        sort = q.get("sort") if q.get("sort") in fields else default_sort
+        order = "asc" if q.get("order") == "asc" else "desc"
+        current = {"table": table, "league": league_code, "window": window, "sort": sort,
+                   "order": order}
+        found = research()
+        context: dict[str, object] = {
+            "tables": {k: v[0] for k, v in RESEARCH_TABLES.items()}, "table": table,
+            "title": title, "columns": columns, "league": league_code, "leagues": LEAGUES,
+            "window": window, "windows": WINDOW_NAMES, "sort": sort, "order": order,
+            "link": link_maker("/research", current), "ready": found is not None,
+            "no_data": _NO_DATA}
+        if found is not None:
+            codes = list(LEAGUES) if league_code == "all" else [league_code]
+            context["stats"] = sort_stats(found.stats(codes, "all", window), sort,
+                                          order == "desc")
+        return page("research.html", nav="leagues", **context)
 
     def recent_results(found: Research, code: str) -> list[dict]:
         """The season's newest results, with our frozen pick where there was one."""

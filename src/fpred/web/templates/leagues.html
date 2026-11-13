@@ -7,6 +7,12 @@
 {% if not ready %}
 <p class="card">{{ message_text }}</p>
 {% else %}
+<div class="grid">
+  <a class="tile" href="/research"><div class="ico">{{ icon("trends") }}</div>
+    <b>Research tables</b><span>Both teams to score, goals, corners and cards across all
+    leagues</span></a>
+</div>
+<h2>Leagues</h2>
 {% for item in items %}
 <a class="card fixture" href="/league/{{ item.code|urlencode }}">
   {{ flag(item.code) }}

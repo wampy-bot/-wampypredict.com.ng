@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Research tables{% endblock %}
+{% macro cell(value, kind) %}{% if value is none %}–{% elif kind == "share" %}{{ (value * 100)|round|int }}{% elif kind == "rate" %}{{ "%.1f"|format(value) }}{% elif kind == "rate2" %}{{ "%.2f"|format(value) }}{% else %}{{ value }}{% endif %}{% endmacro %}
+{% block body %}
+<a class="back" href="/leagues">‹ Leagues</a>
+<h1>Research tables</h1>
+<p class="sub">Every team in our leagues, side by side. Past matches, not predictions.</p>
+<nav class="tabs" aria-label="Tables">
+  {% for id, text in tables.items() %}
+  <a href="{{ link(table=id, sort='', order='') }}"{% if id == table %} class="on" aria-current="page"{% endif %}>{{ text }}</a>
+  {% endfor %}
+</nav>
+<form class="card" method="get" action="/research">
+  <input type="hidden" name="table" value="{{ table }}">
+  <input type="hidden" name="window" value="{{ window }}">
+  <label for="league">League</label>
+  <select id="league" name="league" onchange="this.form.submit()">
+    <option value="all">All leagues</option>
+    {% for code, text in leagues.items() %}
+    <option value="{{ code }}"{% if code == league %} selected{% endif %}>{{ text }}</option>
+    {% endfor %}
+  </select>
+  <button class="quiet" type="submit">Show</button>
+</form>
+<nav class="chips" aria-label="Games counted">
+  {% for id, text in windows.items() %}
+  <a href="{{ link(window=id) }}"{% if id == window %} class="on" aria-current="page"{% endif %}>{{ text }}</a>
+  {% endfor %}
+</nav>
+{% if not ready %}
+<p class="card">{{ no_data }}</p>
+{% elif not stats %}
+<p class="card">No teams with results stored for this choice.</p>
+{% else %}
+<div class="card scroll">
+<table class="data">
+  <tr><th class="team">Team</th><th>League</th>
+    {% for field, header, kind in columns %}
+    <th><a href="{{ link(sort=field, order='asc' if sort == field and order == 'desc' else 'desc') }}">{{ header }}{% if kind == "share" %} %{% endif %}{% if sort == field %}{{ " ▾" if order == "desc" else " ▴" }}{% endif %}</a></th>
+    {% endfor %}</tr>
+  {% for s in stats %}
+  <tr><td class="team">{{ flag(s.competition) }} <a href="{{ team_path(s.competition, s.team) }}">{{ s.team }}</a></td><td>{{ s.competition }}</td>
+    {% for field, header, kind in columns %}<td>{{ cell(s[field], kind) }}</td>{% endfor %}</tr>
+  {% endfor %}
+</table>
+</div>
+{% endif %}
+<p class="sub">Tap a heading to sort; tap again to turn it round. % columns are the share of each
+  team's games; the others are per game. Last 6 and Last 10 are each team's latest league games
+  this season. Corners and cards count both teams where the heading says so ("Total", "Cards in
+  game"); the rest are the team's own.</p>
+{% endblock %}
