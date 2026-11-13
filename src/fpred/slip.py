@@ -217,3 +217,45 @@ def slip_total(picks: Iterable[Pick], grid_for: Callable[[Pick], np.ndarray]) ->
             factors += 1
         approximate = approximate or factors > 1
     return SlipTotal(chance, approximate, impossible, matches=len(by_match))
+
+
+def split_slip(picks: Iterable[Pick], parts: int) -> list[list[Pick]]:
+    """Deal the slip's matches into ``parts`` smaller slips (never more parts than matches).
+
+    The strongest match goes first and the dealing runs out and back (1, 2, 2, 1), so the parts
+    come out about as strong as each other. Lines in the same match stay together.
+    """
+    by_match: dict[tuple[str, str, str, str], list[Pick]] = {}
+    for pick in picks:
+        by_match.setdefault(pick.match, []).append(pick)
+    groups = sorted(by_match.values(),
+                    key=lambda group: -math.prod(p.chance or 0.0 for p in group))
+    parts = max(1, min(int(parts), len(groups)))
+    out: list[list[Pick]] = [[] for _ in range(parts)] if groups else []
+    for n, group in enumerate(groups):
+        lap, place = divmod(n, parts)
+        out[place if lap % 2 == 0 else parts - 1 - place].extend(group)
+    return out
+
+
+def match_slip_text(text: str, fixtures: Iterable[dict]) -> tuple[list[tuple[dict, str]],
+                                                                 list[str]]:
+    """Read lines copied from a slip ("Home v Away: Label") against the open fixtures.
+
+    Returns the lines whose match is known, each with its label text, and the lines that fit no
+    open fixture. Whether the label is a real line is for the caller to check.
+    """
+    names = [(f"{f['home_team']} v {f['away_team']}: ".casefold(), f) for f in fixtures]
+    found: list[tuple[dict, str]] = []
+    unknown: list[str] = []
+    for raw in text.splitlines():
+        line = " ".join(raw.split())
+        if not line:
+            continue
+        hit = next(((prefix, f) for prefix, f in names if line.casefold().startswith(prefix)),
+                   None)
+        if hit is None or not line[len(hit[0]):].strip():
+            unknown.append(line)
+        else:
+            found.append((hit[1], line[len(hit[0]):].strip()))
+    return found, unknown

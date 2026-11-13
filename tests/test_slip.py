@@ -167,3 +167,30 @@ def test_different_counts_or_a_count_with_goals_are_multiplied_and_approximate()
 def test_count_lines_have_no_home_or_away_side() -> None:
     for key in ("corners_over_8.5", "sot_under_9.5", "reds_over_0.5", "saves_over_5.5"):
         assert side_of(key) is None, key
+
+
+# --- split and join (spec 10.6) ------------------------------------------------------------
+
+def test_split_deals_matches_into_parts_and_keeps_one_match_together() -> None:
+    from fpred.slip import split_slip
+    picks = [pick(chance=0.9, item_id=1, home="A"), pick(chance=0.8, item_id=2, home="B"),
+             pick(chance=0.7, item_id=3, home="C"), pick(chance=0.6, item_id=4, home="D"),
+             pick("over_2.5", 0.5, item_id=5, home="D")]
+    parts = split_slip(picks, 2)
+    ids = [sorted(p.item_id for p in part) for part in parts]
+    assert ids == [[1, 4, 5], [2, 3]]          # strongest first, dealt out and back (1, 2 | 2, 1)
+    assert split_slip(picks, 9) == [[p] if p.item_id < 4 else [picks[3], picks[4]]
+                                    for p in picks[:4]]      # never more parts than matches
+    assert split_slip([], 2) == [] and len(split_slip(picks, 0)) == 1
+
+
+def test_pasted_slip_text_is_matched_to_open_fixtures() -> None:
+    from fpred.slip import match_slip_text
+    fixtures = [{"home_team": "Arsenal", "away_team": "Chelsea"},
+                {"home_team": "Leeds", "away_team": "Hull"}]
+    text = ("Arsenal v Chelsea: Both teams score: yes\n\n"
+            "  leeds v hull: Leeds win  \n"
+            "Nowhere v Noclub: Draw\nnot a slip line\n")
+    found, unknown = match_slip_text(text, fixtures)
+    assert found == [(fixtures[0], "Both teams score: yes"), (fixtures[1], "Leeds win")]
+    assert unknown == ["Nowhere v Noclub: Draw", "not a slip line"]

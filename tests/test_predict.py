@@ -335,3 +335,19 @@ def test_counts_use_only_matches_before_today(stat_paths) -> None:
 def test_no_count_cards_without_count_data(paths) -> None:
     titles = [c.title for c in make(paths).predict("T19", "T00", TODAY).cards]
     assert titles[6:] == ["Woodwork"]
+
+
+def test_the_count_table_gives_the_same_chances_as_the_distribution_one_line_at_a_time() -> None:
+    from fpred.models.counts import CountDist, ladder
+    from fpred.predict import _Table
+    for dist in (CountDist(10.4, None), CountDist(3.7, 6.0), CountDist(0.12, None)):
+        table = _Table(dist)
+        assert table.mean == dist.mean
+        for line in (0.5, 2.5, 9.5, 30.5, 79.5):
+            assert table.over(line) == pytest.approx(dist.over(line), abs=1e-12)
+            assert table.under(line) == pytest.approx(dist.under(line), abs=1e-12)
+        for direction in ("over", "under"):
+            fast, slow = ladder(table, direction), ladder(dist, direction)
+            assert len(fast) == len(slow)
+            for a, b in zip(fast, slow):
+                assert a == pytest.approx(b)

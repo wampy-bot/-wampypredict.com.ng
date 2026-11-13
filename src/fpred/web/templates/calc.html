@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% macro money(x) %}{{ "%.2f"|format(x) }}{% endmacro %}
+{% macro signed(x) %}{{ "%+.2f"|format(x) }}{% endmacro %}
+{% block body %}
+<a class="back" href="/tools">‹ Tools</a>
+<h1>{{ title }}</h1>
+
+{% if tool == "odds" %}
+<p class="sub">Type a price in one form to see it in the others.</p>
+<form class="card" method="get" action="/tools/odds">
+  <label for="kind">What you are typing</label>
+  <select id="kind" name="kind">
+    {% for id, text in kinds.items() %}
+    <option value="{{ id }}"{% if id == typed.kind %} selected{% endif %}>{{ text }}</option>
+    {% endfor %}
+  </select>
+  <label for="value">Price</label>
+  <input id="value" name="value" value="{{ typed.value }}" placeholder="2.50">
+  <button type="submit">Convert</button>
+</form>
+{% if result %}
+<section class="card">
+  <div class="line first"><span class="what">Decimal</span><span class="chance">{{ money(result.decimal) }}</span></div>
+  <div class="line"><span class="what">Fractional</span><span class="chance">{{ result.fractional }}</span></div>
+  <div class="line"><span class="what">American</span><span class="chance">{{ result.american }}</span></div>
+  <div class="line"><span class="what">Chance the price stands for</span><span class="chance">{{ result.implied|percent }}</span></div>
+  <p class="why">A bookmaker's price has their margin inside it, so the real chance is usually a
+    little lower than this.</p>
+</section>
+{% elif asked %}
+<p class="note">I can't read that as a price of this kind.</p>
+{% endif %}
+
+{% elif tool == "returns" %}
+<p class="sub">What a stake pays back. Type several odds to price an accumulator: all of them
+  must win.</p>
+<form class="card" method="get" action="/tools/returns">
+  <label for="stake">Stake</label>
+  <input id="stake" name="stake" value="{{ typed.stake }}" inputmode="decimal" placeholder="10">
+  <label for="odds">Decimal odds (one, or several with spaces between)</label>
+  <input id="odds" name="odds" value="{{ typed.odds }}" placeholder="1.85 2.10">
+  <button type="submit">Work it out</button>
+</form>
+{% if result %}
+<section class="card">
+  <div class="line first"><span class="what">Total odds</span><span class="chance">{{ money(result.total_odds) }}</span></div>
+  <div class="line"><span class="what">Paid back if it wins</span><span class="chance">{{ money(result.payout) }}</span></div>
+  <div class="line"><span class="what">Profit if it wins</span><span class="chance">{{ money(result.profit) }}</span></div>
+  <div class="line"><span class="what">Lost if it loses</span><span class="chance">{{ typed.stake }}</span></div>
+</section>
+{% elif asked %}
+<p class="note">I can't read that. Type a stake above 0 and decimal odds above 1.</p>
+{% endif %}
+
+{% elif tool == "hedge" %}
+<p class="sub">You already have a bet. This is how much to put on the other side so you end up
+  with the same result whichever way it goes.</p>
+<form class="card" method="get" action="/tools/hedge">
+  <label for="stake">Your stake</label>
+  <input id="stake" name="stake" value="{{ typed.stake }}" inputmode="decimal" placeholder="10">
+  <label for="odds">The odds you took</label>
+  <input id="odds" name="odds" value="{{ typed.odds }}" inputmode="decimal" placeholder="4.00">
+  <label for="hedge">Odds on the other side now</label>
+  <input id="hedge" name="hedge" value="{{ typed.hedge }}" inputmode="decimal" placeholder="2.00">
+  <button type="submit">Work it out</button>
+</form>
+{% if result %}
+<section class="card">
+  <div class="line first"><span class="what">Stake on the other side</span><span class="chance">{{ money(result.hedge_stake) }}</span></div>
+  <div class="line"><span class="what">Paid back either way</span><span class="chance">{{ money(result.payout) }}</span></div>
+  <div class="line"><span class="what">Result either way</span><span class="chance">{{ signed(result.profit) }}</span></div>
+  {% if result.profit < 0 %}
+  <p class="note">At these prices a hedge locks in a loss. It only makes sense if you would
+    rather take this small loss than risk the whole stake.</p>
+  {% endif %}
+  <p class="why">“The other side” must cover every result your bet does not, or the sums do
+    not hold.</p>
+</section>
+{% elif asked %}
+<p class="note">I can't read that. Type a stake above 0 and two decimal odds above 1.</p>
+{% endif %}
+
+{% else %}
+<p class="sub">Back several outcomes of the same game so each pays back the same amount.</p>
+<form class="card" method="get" action="/tools/dutching">
+  <label for="stake">Total stake</label>
+  <input id="stake" name="stake" value="{{ typed.stake }}" inputmode="decimal" placeholder="100">
+  <label for="odds">Decimal odds of each outcome (spaces between)</label>
+  <input id="odds" name="odds" value="{{ typed.odds }}" placeholder="2.00 4.00">
+  <button type="submit">Work it out</button>
+</form>
+{% if result %}
+<section class="card">
+  {% for price in result.odds %}
+  <div class="line{% if loop.first %} first{% endif %}"><span class="what">Stake at {{ money(price) }}</span><span class="chance">{{ money(result.stakes[loop.index0]) }}</span></div>
+  {% endfor %}
+  <div class="line"><span class="what">Paid back if any of them wins</span><span class="chance">{{ money(result.payout) }}</span></div>
+  <div class="line"><span class="what">Result if any of them wins</span><span class="chance">{{ signed(result.profit) }}</span></div>
+  {% if result.profit <= 0 %}
+  <p class="note">These prices are too short to dutch: you would lose whichever one wins.</p>
+  {% endif %}
+  <p class="why">If none of them wins, the whole stake is lost.</p>
+</section>
+{% elif asked %}
+<p class="note">I can't read that. Type a stake above 0 and decimal odds above 1.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

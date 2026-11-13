@@ -120,3 +120,30 @@ def test_unreadable_download_is_not_stored(tmp_path) -> None:
     with pytest.raises(SourceError):
         src.fetch_fixtures("E0")
     assert not RawStore(tmp_path).has("football_data_uk", "fixtures.csv")
+
+
+# --- bookmaker odds listed with the fixtures (Quick slip's "best value") --------------------
+
+def test_fixture_odds_use_the_average_price_and_fall_back_to_one_bookmaker() -> None:
+    from fpred.sources.football_data_uk import parse_fixture_odds
+    text = ("Div,Date,Time,HomeTeam,AwayTeam,B365H,B365D,B365A,AvgH,AvgD,AvgA,Avg>2.5,Avg<2.5\n"
+            "E0,14/11/2026,12:30,Arsenal,Chelsea,1.9,3.6,4.2,1.95,3.5,4.0,1.8,2.0\n"
+            "E0,15/11/2026,16:30,Leeds,Hull,2.1,3.4,3.5,,,,,\n"
+            "E0,15/11/2026,16:30,Stoke,Derby,,,,,,,abc,1.0\n"
+            "D1,14/11/2026,14:30,Bayern Munich,Dortmund,1.5,4.5,6.0,1.5,4.4,6.2,1.5,2.5\n")
+    odds = parse_fixture_odds(text.encode(), "E0")
+    assert odds == {
+        ("E0", "2026-11-14", "Arsenal", "Chelsea"): {
+            "home": 1.95, "draw": 3.5, "away": 4.0, "over_2.5": 1.8, "under_2.5": 2.0},
+        ("E0", "2026-11-15", "Leeds", "Hull"): {"home": 2.1, "draw": 3.4, "away": 3.5},
+    }
+    assert parse_fixture_odds(FIXTURES.encode(), ("E0", "D1"))[
+        ("D1", "2026-11-14", "Bayern Munich", "Dortmund")] == {"home": 1.5, "draw": 4.5, "away": 6.0}
+
+
+def test_stored_fixture_odds_are_read_without_another_download(tmp_path) -> None:
+    src, fetch, _ = make(tmp_path)
+    assert src.fixture_odds("E0") == {}            # nothing stored yet: no odds, no download
+    src.fetch_fixtures("E0")
+    assert src.fixture_odds("E0")[("E0", "2026-11-14", "Arsenal", "Chelsea")]["home"] == 1.9
+    assert len(fetch.calls) == 1

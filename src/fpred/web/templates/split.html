@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Split a slip{% endblock %}
+{% block body %}
+<a class="back" href="/tools">‹ Tools</a>
+<h1>Split</h1>
+<p class="sub">Deals the games on your slip into smaller slips of about the same strength. Lines
+  in the same game stay together. Your own slip is not changed.</p>
+{% if not picks %}
+<p class="card">Your slip is empty, or nothing on it passes your filters. Add lines first.</p>
+{% else %}
+<form class="card" method="get" action="/tools/split">
+  <label for="parts">Number of smaller slips</label>
+  <select id="parts" name="parts">
+    {% for n in range(2, max_parts + 1) %}
+    <option value="{{ n }}"{% if n == parts %} selected{% endif %}>{{ n }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit">Split</button>
+</form>
+{% if pieces|length < parts %}
+<p class="note">Only {{ pieces|length }} {{ "part" if pieces|length == 1 else "parts" }}: a slip
+  can't be split into more parts than it has games.</p>
+{% endif %}
+{% for piece in pieces %}
+<section class="card">
+  <h3>Part {{ loop.index }}</h3>
+  {% if piece.total.impossible %}
+  <p class="note">These selections can't all win.</p>
+  {% else %}
+  <p class="big">{{ piece.total.chance|percent }}</p>
+  <p class="sub">Chance that this part wins. Fair odds {{ piece.total.chance|fair_odds }}.</p>
+  {% endif %}
+  {% for p in piece.picks %}
+  <div class="line">
+    <span class="what">{{ p.home }} v {{ p.away }}: {{ p.label }}</span>
+    <span class="chance">{{ p.chance|percent }}</span>
+    <span class="badge{% if p.verdict == BEATS %} ok{% endif %}">{{ p.verdict }}</span>
+    <span class="odds">fair odds {{ p.chance|fair_odds }}</span>
+  </div>
+  {% endfor %}
+  <textarea rows="{{ piece.picks|length + 1 }}" readonly aria-label="Part {{ loop.index }} as text">{% for p in piece.picks %}{{ p.home }} v {{ p.away }}: {{ p.label }}
+{% endfor %}</textarea>
+</section>
+{% endfor %}
+<p class="card">All parts winning together: {{ whole.chance|percent }}, the same as the whole
+  slip. Splitting does not make any line likelier; it only means one loss does not sink
+  everything.</p>
+{% endif %}
+{% endblock %}

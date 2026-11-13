@@ -19,6 +19,9 @@ Personal app that turns free football data into honest match probabilities. Desi
 - Report card for the one-month test: the Report page (`/report`), built by
   `src/fpred/report_card.py` from frozen predictions and stored results; nothing is saved.
 - Leagues and their page names live in `src/fpred/leagues.py`.
+- Pages: `src/fpred/web/app.py` (games, match, slip, report) and `src/fpred/web/extra.py`
+  (Quick slip, Tools, same-match builder; spec 10.6). The look is all in
+  `src/fpred/web/templates/base.html`.
 - Phone pages: `uv run fpred serve` (prints the address for the phone; `--port 8010` if 8000 is taken).
   PIN and cookie secret: `FPRED_PIN` and `FPRED_SECRET` in `.env`; without a PIN it makes one per run.
 
@@ -54,6 +57,13 @@ Personal app that turns free football data into honest match probabilities. Desi
   `src/fpred/models/counts.py` changes. Woodwork has no data, so it shows no number.
 - Forebet picks, "I disagree" flags and typed odds are accepted only before kickoff
   (`open_fixture` in `src/fpred/web/app.py`); keep it that way or the report card can be gamed.
-- Page tests assert that "100%" and "sure" never appear in the HTML, CSS included.
+- Page tests assert that "100%", "sure" and (on the slip) "safe" never appear in the HTML,
+  CSS included: no `width: 100%`, no `env(safe-area-inset-*)`.
+- Pages fetch nothing from outside (no fonts, scripts, images, links); a test checks it. Icons
+  are the app's own drawings in `base.html`; copy no other app's names, text, logo or layout.
+- Stake size (`kelly_stake` in `src/fpred/calc.py`) gives a stake only for a line flagged as
+  value on a tested market. Keep it that way.
+- Count cards read their chances from `_Table` in `src/fpred/predict.py` (one scipy call per
+  count). Calling `CountDist.over` line by line there makes a match page take half a second.
 - A pinned slip line ("banker") only means the owner kept it; never describe it as safe.
 - `graphify-out/` is a generated knowledge graph of this project; don't edit it by hand.

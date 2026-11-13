@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Trends by league{% endblock %}
+{% macro share(x) %}{{ (x * 100)|round|int }} in 100{% endmacro %}
+{% block body %}
+<a class="back" href="/tools">‹ Tools</a>
+<h1>Trends by league</h1>
+{% if not ready %}
+<p class="card">This needs the results database on the PC, and it was not found. Run
+  <code>uv run fpred load-history</code>, then start the pages again.</p>
+{% else %}
+<p class="sub">What has happened in each league this season so far. These are counts of past
+  matches, not predictions: a league's habit says little about any one game.</p>
+{% for t in trends %}
+<section class="card">
+  <h3>{{ t.name }}</h3>
+  <p class="sub">{{ t.season }} · {{ t.games }} matches so far{% if t.games < 50 %} (few: treat
+    these as rough){% endif %}</p>
+  <div class="bar" aria-hidden="true">
+    <span class="h" style="flex: {{ (t.home_wins * 1000)|round|int }}"></span>
+    <span class="d" style="flex: {{ (t.draws * 1000)|round|int }}"></span>
+    <span class="a" style="flex: {{ (t.away_wins * 1000)|round|int }}"></span>
+  </div>
+  <div class="line first"><span class="what">Home wins</span><span class="chance">{{ share(t.home_wins) }}</span></div>
+  <div class="line"><span class="what">Draws</span><span class="chance">{{ share(t.draws) }}</span></div>
+  <div class="line"><span class="what">Away wins</span><span class="chance">{{ share(t.away_wins) }}</span></div>
+  <div class="line"><span class="what">Goals a game</span><span class="chance">{{ "%.2f"|format(t.goals) }}</span></div>
+  <div class="line"><span class="what">Over 2.5 goals</span><span class="chance">{{ share(t.over25) }}</span></div>
+  <div class="line"><span class="what">Both teams scored</span><span class="chance">{{ share(t.btts) }}</span></div>
+  {% if t.corners is not none %}
+  <div class="line"><span class="what">Corners a game</span><span class="chance">{{ "%.1f"|format(t.corners) }}</span></div>
+  {% endif %}
+  {% if t.cards is not none %}
+  <div class="line"><span class="what">Cards a game</span><span class="chance">{{ "%.1f"|format(t.cards) }}</span></div>
+  {% endif %}
+</section>
+{% else %}
+<p class="card">No matches stored yet. Run <code>uv run fpred load-history</code>.</p>
+{% endfor %}
+{% endif %}
+{% endblock %}

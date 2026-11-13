@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Quick slip{% endblock %}
+{% macro hidden() %}
+<input type="hidden" name="day" value="{{ choice.tab.id }}">
+<input type="hidden" name="games" value="{{ choice.games }}">
+<input type="hidden" name="style" value="{{ choice.style }}">
+{% if tested %}<input type="hidden" name="tested" value="1">{% endif %}
+{% for code in choice.leagues %}<input type="hidden" name="league" value="{{ code }}">{% endfor %}
+{% for market in choice.markets %}<input type="hidden" name="market" value="{{ market }}">{% endfor %}
+{% endmacro %}
+{% block body %}
+<h1>Quick slip</h1>
+<p class="sub">Say what you want and the app picks one line a game. It only chooses: every line
+  keeps its own chance and label, and the slip shows the real chance that all of them win.</p>
+
+{% if built %}
+<section class="card">
+  <h3>Whole slip</h3>
+  {% if not built.picks %}
+  <p class="note">No slip: nothing fits what you asked for.
+    {% if built.left_out %}{{ built.left_out }} lines were left out because their market is
+    labelled “not reliable yet”; untick “Only tested markets” to let them in.{% endif %}</p>
+  {% elif built.total.impossible %}
+  <p class="note">These selections can't all win: two of them in the same match rule each other
+    out.</p>
+  {% else %}
+  <p class="big">{{ built.total.chance|percent }}</p>
+  <p class="sub">Chance that every selection wins{% if built.one_in %}: about 1 in
+    {{ built.one_in }}{% endif %}. Fair odds {{ built.total.chance|fair_odds }}.
+    {% if built.total.approximate %}Approximate: some lines in the same match were simply
+    multiplied together.{% endif %}</p>
+  {% endif %}
+  {% for note in built.slip.notes %}<p class="note">{{ note }}</p>{% endfor %}
+  {% if built.not_reliable %}
+  <p class="note">{{ built.not_reliable }} of these selections
+    {{ "is" if built.not_reliable == 1 else "are" }} labelled “not reliable yet”.</p>
+  {% endif %}
+  {% if built.no_prediction %}
+  <p class="sub">{{ built.no_prediction }} {{ "game has" if built.no_prediction == 1 else "games have" }}
+    no prediction yet and could not be used.</p>
+  {% endif %}
+  {% for p in built.picks %}
+  <div class="line">
+    <span class="what">{{ p.home }} v {{ p.away }}: {{ p.label }}</span>
+    <span class="chance">{{ p.chance|percent }}</span>
+    <span class="badge{% if p.verdict == BEATS %} ok{% endif %}">{{ p.verdict }}</span>
+    <span class="odds">fair odds {{ p.chance|fair_odds }}</span>
+    {% if p.pinned %}<span class="onslip">Pinned by you</span>{% endif %}
+    {% if p.item_id in built["values"] %}
+    <span class="onslip">Bookmakers' average {{ "%.2f"|format(p.book_odds) }}.
+      {{ built["values"][p.item_id].text }}</span>
+    {% endif %}
+  </div>
+  {% endfor %}
+  {% if built.picks %}
+  <form method="post" action="/quick/save" style="margin-top: 12px">
+    {{ hidden() }}
+    <button type="submit">{{ icon("slip") }}Add these to my slip</button>
+  </form>
+  {% endif %}
+  {% if choice.style in ("value", "mix") %}
+  <p class="sub" style="margin-top: 12px">Value compares the model's chance with the bookmakers'
+    average odds in the fixture list. In testing, bookmakers were more accurate than this model
+    on match results, so a value flag is a reason to look closer and nothing more.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<form class="card" method="get" action="/quick">
+  <input type="hidden" name="go" value="1">
+  <label for="day">Day</label>
+  <select id="day" name="day">
+    {% for t in choice.tabs %}
+    <option value="{{ t.id }}"{% if t.on %} selected{% endif %}>{{ t.label }} ({{ t.open }} open)</option>
+    {% endfor %}
+  </select>
+  <label for="games">Number of games</label>
+  <div class="slide">
+    <input id="games" name="games" type="range" min="1" max="{{ max_games }}" step="1"
+           value="{{ choice.games }}" oninput="this.nextElementSibling.value=this.value">
+    <output for="games">{{ choice.games }}</output>
+  </div>
+  <label>Style</label>
+  <div class="picks">
+    {% for id, text in styles.items() %}
+    <label><input type="radio" name="style" value="{{ id }}"{% if id == choice.style %} checked{% endif %}>{{ text }}</label>
+    {% endfor %}
+  </div>
+  <label>Leagues</label>
+  <div class="picks">
+    {% for code in choice.codes %}
+    <label><input type="checkbox" name="league" value="{{ code }}"{% if code in choice.leagues %} checked{% endif %}>{{ leagues.get(code, code) }}</label>
+    {% else %}
+    <span class="sub">No games in the next 7 days.</span>
+    {% endfor %}
+  </div>
+  <label>Markets</label>
+  <div class="picks">
+    {% for market in all_markets %}
+    <label><input type="checkbox" name="market" value="{{ market }}"{% if market in choice.markets %} checked{% endif %}>{{ market }}</label>
+    {% endfor %}
+  </div>
+  <div class="picks">
+    <label><input type="checkbox" name="tested" value="1"{% if tested %} checked{% endif %}>Only tested markets</label>
+  </div>
+  <button type="submit">{{ icon("quick") }}Build my slip</button>
+  <p class="sub">Most confident takes each game's likeliest line. Best value takes only lines the
+    app flags as value against the bookmakers' average odds. Mix takes turns between the two.
+    From my bankers starts with the lines you pinned on your slip and fills the rest. Lines above
+    90% are never picked, because they pay next to nothing.</p>
+</form>
+{% endblock %}

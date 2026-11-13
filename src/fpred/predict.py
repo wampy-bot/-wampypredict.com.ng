@@ -8,6 +8,7 @@ labelled "not reliable yet". Reasons are templates filled with numbers from thos
 from __future__ import annotations
 
 import logging
+import math
 import sqlite3
 import threading
 from dataclasses import dataclass
@@ -26,6 +27,7 @@ from fpred.models.calibration import apply_calibrations
 from fpred.models.counts import (
     DEFAULT_SHRINK,
     STATS,
+    CountDist,
     CountModel,
     fit_counts,
     ladder,
@@ -209,6 +211,25 @@ WOODWORK = Card("Woodwork", (), (
     "can't back a chance for this market.",), "counts")
 
 
+class _Table:
+    """A count's over and under chances for every line, worked out in one go. Asking the
+    distribution one line at a time is slow, and a page of count cards asks about 500 times.
+    The numbers are the same."""
+
+    _LINES = 81
+
+    def __init__(self, dist: CountDist) -> None:
+        frozen, totals = dist._frozen(), np.arange(self._LINES)
+        self.mean = dist.mean
+        self._over, self._under = frozen.sf(totals), frozen.cdf(totals)
+
+    def over(self, line: float) -> float:
+        return float(self._over[math.floor(line)])
+
+    def under(self, line: float) -> float:
+        return float(self._under[math.floor(line)])
+
+
 def _rate(value: float) -> str:
     """One decimal, or two for rare things such as red cards."""
     return f"{value:.2f}" if value < 1 else f"{value:.1f}"
@@ -217,7 +238,7 @@ def _rate(value: float) -> str:
 def _count_card(model: CountModel, settings: CountSettings | None, home: str,
                 away: str) -> Card:
     title, unit = STATS[model.stat]
-    dist = model.dist(home, away)
+    dist = _Table(model.dist(home, away))
 
     def line(direction: str, number: float, chance: float, label: str) -> Line:
         key = f"{model.stat}_{direction}_{number}"

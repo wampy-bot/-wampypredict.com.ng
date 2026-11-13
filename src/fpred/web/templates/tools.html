@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Tools{% endblock %}
+{% block body %}
+<h1>Tools</h1>
+<p class="sub">Helpers for your slips and your sums.</p>
+{% for group, items in groups %}
+<h2>{{ group }}</h2>
+<div class="grid">
+  {% for id, name, text in items %}
+  <a class="tile" href="/tools/{{ id }}">
+    <div class="ico">{{ icon({"dutching": "dutch"}.get(id, id)) }}</div>
+    <b>{{ name }}</b>
+    <span>{{ text }}</span>
+  </a>
+  {% endfor %}
+</div>
+{% endfor %}
+{% endblock %}

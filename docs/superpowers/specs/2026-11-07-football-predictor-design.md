@@ -266,6 +266,74 @@ same rule as every other market (`verdict_from_edge`). **(design call)**
 are shown first within each date, with a "Favourites" group at the top of the fixtures page. Saved
 on the PC, in the database. Stars change the order only, never a number. **(design call)**
 
+### 10.6 Phone-app look, Quick slip, Tools and same-match builder (owner, 2026-11-13; built at step 7c)
+
+Rule **(owner)**: the look is the app's own. No other app's names, text, logo or exact layout
+are copied.
+
+**Look:**
+
+- **Bottom menu** on every page after the PIN, with an icon on each item: Games, Quick slip,
+  Tools, Report. The slip itself is a button in the top bar ("Slip (3)"), one tap from anywhere.
+  **(design call: four menu items were asked for, and the slip still has to be close)**
+- **Games page:** a big count of the games still open at the top, then day tabs: Today,
+  Tomorrow, each weekend day in the next 7 days, and Week. Each tab shows how many games are
+  open. The page opens on Today, or on Week when today has no games. A game that has kicked
+  off stays in the list, greyed, and is not counted as open. **(design call)**
+- Large rounded cards and buttons, at least 44 px tall to tap. The app's own green football
+  colours, light and dark, following the phone's setting.
+- **Icons** are simple line drawings made for this app and kept inside the page.
+- **Fast on a phone:** each page is one file. No fonts, images, scripts or styles are fetched
+  from anywhere else, so a page is 15 to 35 KB (a match page about 100 KB).
+
+**Quick slip:** the owner picks a day, the number of games (a slider, 1 to 15), leagues,
+markets and a style, and the app picks one line per game:
+
+- *Most confident:* each game's likeliest line in the chosen markets; the games with the
+  highest of those are taken.
+- *Best value:* only lines the app would flag as value (10.3), judged against the bookmakers'
+  average odds that football-data.co.uk lists with the fixtures (match result and over/under
+  2.5 only). If fewer lines qualify than games were asked for, the slip is shorter and says so.
+  **(design call)**
+- *Mix:* takes turns between a value line and a confident line.
+- *From my bankers:* starts with the lines the owner pinned on the slip for those games and
+  fills the rest with the most confident lines from other games.
+
+"Only tested markets" is ticked by default: lines labelled "not reliable yet" are left out
+unless the owner unticks it, and the page says how many were left out. Lines above 90% are
+never picked, because they pay next to nothing. **(design calls)** The result shows every
+line's chance and label and the real chance that the whole slip wins (10.2), and one button
+puts the lines on the slip. Quick slip only chooses; it changes no number.
+
+**Tools page:** a grid of icon cards in three groups.
+
+- *Slips.* **Split** deals the slip's games into 2 to 4 smaller slips of about equal strength
+  (lines in one game stay together) and shows each part's real chance; the slip itself is not
+  changed. **Join** takes pasted lines in the app's own copy format ("Home v Away: Over 2.5
+  goals"), adds those that match an open game and a real line, lists the ones it could not
+  read, and shows the joined slip's chance. **(design calls)**
+- *Calculators.* Odds converter (decimal, fractional, American, chance), returns (single or
+  accumulator), hedge (the stake on the other side for the same result either way), dutching
+  (one stake split over several outcomes for the same payout). These are plain arithmetic on
+  typed numbers.
+- *Stake size.* For slip lines with typed bookmaker odds. A stake is suggested only for a line
+  the app flags as value, which needs a "tested: beats guessing" market and more than the 10%
+  margin in hand. The stake is a quarter of the Kelly stake, capped at 2% of the bank the owner
+  typed. Every other line says "No stake suggested" and why. **(owner: tested markets only,
+  quarter-Kelly, capped; the 2% cap and the value-flag rule are design calls)**
+- *Analysis.* **Compare two teams:** each team's last 20 league matches side by side (last 5
+  results, won-drawn-lost, goals and counts per game) and their head-to-head. **Trends by
+  league:** this season's share of home wins, draws and away wins, goals per game, over 2.5,
+  both teams scored, corners and cards per game. Both are facts from stored results before
+  today, and both pages say they are not predictions.
+
+**Same-match builder:** a button on the match page (until kickoff) opens a page of that game's
+lines with tick boxes. It shows the chance that all ticked lines win together, priced as in
+10.2 (goal lines jointly from the score grid, lines on one count exactly, anything else
+multiplied and marked approximate), and one button adds them to the slip.
+
+**Left out on purpose (owner):** booking-code converter, arbitrage finder, player tools.
+
 ## 11. Build order (design call)
 
 Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
@@ -377,6 +445,15 @@ Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
    slip and its filters live in `data/owner.db`, apart from the football database, because they
    can't be rebuilt from the raw downloads. Still for step 5: the value badge, the daily job and
    frozen predictions. Exact scores are untested, so they always say "not reliable yet".
+7c. Phone-app look, Quick slip, Tools page and same-match builder (section 10.6)
+   **(owner, 2026-11-13)**. **Built** 2026-11-13. New code: `src/fpred/quick.py` (which lines a
+   style picks), `src/fpred/calc.py` (calculators and stake size), `src/fpred/facts.py` (compare
+   and trends), `src/fpred/web/extra.py` (the pages). Count cards were slow (about half a second
+   a match, which made a week's Quick slip take 40 seconds); their chances are now worked out
+   in one go per count, with the same numbers, and a week's Quick slip takes about 2 seconds.
+   Seen on real data: "best value" mostly picks long shots (for example a 19% home win at
+   bookmaker odds of 9.25), which is where a goals model is most often wrong, so the page
+   repeats that bookmakers were more accurate than the model in testing.
 8. Champions League and Europa League.
 9. Tier-2 countries.
 10. Later idea **(owner, 2026-11-08)**: a "Jarvis"-style assistant inside the app that answers

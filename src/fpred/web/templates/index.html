@@ -1,11 +1,32 @@
 {% extends "base.html" %}
+{% macro fixture(m, with_league=false) %}
+<a class="card fixture{% if m.started %} off{% endif %}" href="/match/{{ m.competition|urlencode }}/{{ m.home_team|urlencode }}/{{ m.away_team|urlencode }}/{{ m.match_date }}">
+  <span class="time">{{ m.time or "–" }}</span>
+  <span class="teams">{% if m.fav %}★ {% endif %}{{ m.home_team }} v {{ m.away_team }}
+    {% if with_league %}<span class="league">{{ m.league }} · {{ day_heading(m.match_date) }}</span>{% endif %}
+    {% if m.started %}<span class="league">Started</span>{% endif %}</span>
+  <span class="go" aria-hidden="true">›</span>
+</a>
+{% endmacro %}
 {% block body %}
-<h1>Fixtures</h1>
-<p class="sub">Matches in the next 7 days. Tap one for its chances.</p>
-{% if not leagues %}
+<section class="hero">
+  <span class="n">{{ tab.open }}</span>
+  <div>
+    <div class="t">{{ "game" if tab.open == 1 else "games" }} open {{ tab.where }}</div>
+    <div class="s">{% if started %}{{ started }} already started. {% endif %}Tap a game for its chances.</div>
+  </div>
+</section>
+<nav class="tabs" aria-label="Days">
+  {% for t in tabs %}
+  <a href="/?day={{ t.id }}"{% if t.on %} class="on" aria-current="page"{% endif %}>{{ t.label }}<span class="c">{{ t.open }}</span></a>
+  {% endfor %}
+</nav>
+{% if not any_games %}
 <p class="card">No matches in the next 7 days.
 {% if newest %}The newest match in the fixture list is {{ newest }}. football-data.co.uk adds the
 next round a few days before it is played, so look again then.{% endif %}</p>
+{% elif not leagues %}
+<p class="card">No games on this day. Try another day above, or Week for everything.</p>
 {% endif %}
 {% if leagues|length > 1 %}
 <nav class="chips" aria-label="Leagues">
@@ -14,26 +35,13 @@ next round a few days before it is played, so look again then.{% endif %}</p>
 {% endif %}
 {% if favourites %}
 <h2 class="league">Favourites</h2>
-{% for m in favourites %}
-<a class="card fixture" href="/match/{{ m.competition|urlencode }}/{{ m.home_team|urlencode }}/{{ m.away_team|urlencode }}/{{ m.match_date }}">
-  <span class="time">{{ m.time or "–" }}</span>
-  <span class="teams">★ {{ m.home_team }} v {{ m.away_team }}
-    <span class="league">{{ m.league }} · {{ day_heading(m.match_date) }}</span></span>
-  <span class="go" aria-hidden="true">›</span>
-</a>
-{% endfor %}
+{% for m in favourites %}{{ fixture(m, true) }}{% endfor %}
 {% endif %}
 {% for league in leagues %}
 <h2 class="league" id="{{ league.code }}">{{ league.name }}</h2>
 {% for day, matches in league.days.items() %}
-<h3 class="day">{{ day }}</h3>
-{% for m in matches %}
-<a class="card fixture" href="/match/{{ m.competition|urlencode }}/{{ m.home_team|urlencode }}/{{ m.away_team|urlencode }}/{{ m.match_date }}">
-  <span class="time">{{ m.time or "–" }}</span>
-  <span class="teams">{% if m.fav %}★ {% endif %}{{ m.home_team }} v {{ m.away_team }}</span>
-  <span class="go" aria-hidden="true">›</span>
-</a>
-{% endfor %}
+{% if tab.id == "week" %}<h3 class="day">{{ day }}</h3>{% endif %}
+{% for m in matches %}{{ fixture(m) }}{% endfor %}
 {% endfor %}
 {% endfor %}
 {% endblock %}

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Same-match builder{% endblock %}
+{% block body %}
+<a class="back" href="{{ here }}">‹ {{ p.home }} v {{ p.away }}</a>
+<h1>Same-match builder</h1>
+<p class="sub">{{ league }}. Tick lines from this game to see the chance that all of them win
+  together. Lines in one game lean on each other, so this is not just their chances multiplied.</p>
+
+{% if picks %}
+<section class="card">
+  <h3>Chance that all of them win</h3>
+  {% if total.impossible %}
+  <p class="note">These selections can't all win: two of them rule each other out.</p>
+  {% else %}
+  <p class="big">{{ total.chance|percent }}</p>
+  <p class="sub">{{ picks|length }} {{ "line" if picks|length == 1 else "lines" }}{% if one_in %},
+    about 1 in {{ one_in }}{% endif %}; fair odds {{ total.chance|fair_odds }}.
+    {% if total.approximate %}Approximate: lines on different things (half-time, or corners with
+    goals) were simply multiplied together.{% endif %}</p>
+  {% if not_reliable %}
+  <p class="note">{{ not_reliable }} of these lines {{ "is" if not_reliable == 1 else "are" }}
+    labelled “not reliable yet”.</p>
+  {% endif %}
+  <form method="post" action="/builder/add">
+    <input type="hidden" name="competition" value="{{ m.competition }}">
+    <input type="hidden" name="home" value="{{ p.home }}">
+    <input type="hidden" name="away" value="{{ p.away }}">
+    <input type="hidden" name="date" value="{{ m.match_date }}">
+    {% for pick in picks %}<input type="hidden" name="key" value="{{ pick.key }}">{% endfor %}
+    <button type="submit">{{ icon("slip") }}Add these to my slip</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
+<form method="get" action="{{ here }}/builder">
+  {% for card in p.cards if card.lines %}
+  <section class="card">
+    <h3>{{ card.title }}</h3>
+    {% for line in card.lines %}
+    <label class="check">
+      <input type="checkbox" name="key" value="{{ line.key }}"{% if line.key in chosen %} checked{% endif %}>
+      <span class="what">{{ line.label }}</span>
+      <span class="chance">{{ line.chance|percent }}</span>
+    </label>
+    {% endfor %}
+  </section>
+  {% endfor %}
+  <button type="submit">{{ icon("builder") }}Work out the chance</button>
+</form>
+{% endblock %}

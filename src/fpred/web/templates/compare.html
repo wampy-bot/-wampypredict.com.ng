@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Compare two teams{% endblock %}
+{% macro row(left, name, right) %}
+<span class="l">{{ left }}</span><span class="m">{{ name }}</span><span class="r">{{ right }}</span>
+{% endmacro %}
+{% macro num(x) %}{{ "%.1f"|format(x) if x is not none else "–" }}{% endmacro %}
+{% block body %}
+<a class="back" href="/tools">‹ Tools</a>
+<h1>Compare two teams</h1>
+{% if not ready %}
+<p class="card">This needs the results database on the PC, and it was not found. Run
+  <code>uv run fpred load-history</code>, then start the pages again.</p>
+{% else %}
+<p class="sub">Each team's last league matches, side by side. Facts from stored results, not a
+  prediction.</p>
+<form class="card" method="get" action="/tools/compare">
+  <label for="league">League</label>
+  <select id="league" name="league">
+    {% for code in codes %}
+    <option value="{{ code }}"{% if code == league %} selected{% endif %}>{{ leagues.get(code, code) }}</option>
+    {% endfor %}
+  </select>
+  <div class="grid">
+    {% for name, value in (("a", a), ("b", b)) %}
+    <div>
+      <label for="team_{{ name }}">{{ "First team" if name == "a" else "Second team" }}</label>
+      <select id="team_{{ name }}" name="{{ name }}">
+        <option value="">Choose</option>
+        {% for team in teams %}
+        <option value="{{ team }}"{% if team == value %} selected{% endif %}>{{ team }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endfor %}
+  </div>
+  <button type="submit">{{ icon("compare") }}Compare</button>
+  <p class="sub">The team lists are for the league shown. To change league, pick it and tap
+    Compare once to load its teams.</p>
+</form>
+{% if result %}
+<section class="card">
+  <div class="duo">
+    {{ row(result.a.team, "", result.b.team) }}
+    {{ row(result.a.form|join(" "), "Last 5", result.b.form|join(" ")) }}
+    {{ row(result.a.games, "Matches counted", result.b.games) }}
+    {{ row(result.a.wins ~ "-" ~ result.a.draws ~ "-" ~ result.a.losses, "Won-drawn-lost", result.b.wins ~ "-" ~ result.b.draws ~ "-" ~ result.b.losses) }}
+    {{ row(num(result.a.scored), "Goals scored a game", num(result.b.scored)) }}
+    {{ row(num(result.a.conceded), "Goals let in a game", num(result.b.conceded)) }}
+    {% for title in ("Corners", "Cards", "Shots", "Shots on target", "Fouls") %}
+    {% if title in result.a.counts or title in result.b.counts %}
+    {{ row(num(result.a.counts.get(title)), title ~ " a game", num(result.b.counts.get(title))) }}
+    {% endif %}
+    {% endfor %}
+  </div>
+  <p class="why">Last 5 is newest first. The other rows cover each team's last
+    {{ [result.a.games, result.b.games]|max }} league matches at most, home and away together.</p>
+</section>
+<section class="card">
+  <h3>Head-to-head</h3>
+  {% if not result.h2h.meetings %}
+  <p class="sub">No past meetings stored.</p>
+  {% else %}
+  <p class="what">{{ result.h2h.summary }}</p>
+  {% for g in result.h2h.meetings %}
+  <div class="meeting">
+    <span class="when">{{ g.match_date|short_date }}</span>
+    <span>{{ g.home }} {{ g.home_goals }}-{{ g.away_goals }} {{ g.away }}</span>
+  </div>
+  {% endfor %}
+  {% endif %}
+  <p class="why">Past results, not a prediction. A handful of games proves very little.</p>
+</section>
+{% elif asked %}
+<p class="note">Pick two different teams from this league.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

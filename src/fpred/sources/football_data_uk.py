@@ -223,6 +223,44 @@ def parse_fixtures_csv(content: bytes, competitions: str | Iterable[str]) -> pd.
     })[list(FIXTURE_COLUMNS)]
 
 
+_FIXTURE_ODDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("home", ("AvgH", "B365H")), ("draw", ("AvgD", "B365D")), ("away", ("AvgA", "B365A")),
+    ("over_2.5", ("Avg>2.5", "B365>2.5")), ("under_2.5", ("Avg<2.5", "B365<2.5")),
+)
+
+
+def parse_fixture_odds(content: bytes, competitions: str | Iterable[str]
+                       ) -> dict[tuple[str, str, str, str], dict[str, float]]:
+    """Bookmaker odds listed with the upcoming matches, by (division, date, home, away) and
+    then by line key. The market average is used, or Bet365 where there is no average; a match
+    or a line with no usable price is left out."""
+    wanted = {competitions} if isinstance(competitions, str) else set(competitions)
+    try:
+        raw = pd.read_csv(io.StringIO(_decode(content)), dtype=str)
+    except (pd.errors.ParserError, pd.errors.EmptyDataError) as exc:
+        raise SourceError(f"not a football-data.co.uk fixtures file: {exc}") from exc
+    if any(c not in raw.columns for c in _FIXTURE_REQUIRED):
+        raise SourceError("not a football-data.co.uk fixtures file")
+    raw = raw[raw["Div"].str.strip().isin(wanted) & raw["HomeTeam"].notna()
+              & raw["AwayTeam"].notna()].reset_index(drop=True)
+    if raw.empty:
+        return {}
+    days = _parse_dates(raw["Date"]).dt.strftime("%Y-%m-%d")
+    out: dict[tuple[str, str, str, str], dict[str, float]] = {}
+    for i, row in raw.iterrows():
+        prices: dict[str, float] = {}
+        for key, columns in _FIXTURE_ODDS:
+            for column in columns:
+                value = pd.to_numeric(row.get(column), errors="coerce")
+                if pd.notna(value) and value > 1.0:
+                    prices[key] = float(value)
+                    break
+        if prices:
+            out[(row["Div"].strip(), days[i], row["HomeTeam"].strip(),
+                 row["AwayTeam"].strip())] = prices
+    return out
+
+
 def _utc_today() -> date:
     return datetime.now(timezone.utc).date()
 
@@ -301,6 +339,17 @@ class FootballDataUK:
         except SourceError as exc:
             log.warning("stored %s is unreadable (%s)", FIXTURES_NAME, exc)
             return None
+
+    def fixture_odds(self, competition: str | Iterable[str]
+                     ) -> dict[tuple[str, str, str, str], dict[str, float]]:
+        """Bookmaker odds from the stored fixtures file (never a download); empty if none."""
+        if not self._raw.has(SOURCE_NAME, FIXTURES_NAME):
+            return {}
+        try:
+            return parse_fixture_odds(self._raw.read(SOURCE_NAME, FIXTURES_NAME), competition)
+        except SourceError as exc:
+            log.warning("stored %s has no readable odds (%s)", FIXTURES_NAME, exc)
+            return {}
 
     def fetch_fixtures(self, competition: str | Iterable[str]) -> pd.DataFrame:
         """Upcoming matches. The stored file is reused for 6 hours, then downloaded again.

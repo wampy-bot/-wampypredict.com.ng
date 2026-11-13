@@ -32,18 +32,18 @@ def item_id(html: str, label: str) -> str:
 
 def test_starring_a_team_puts_its_matches_first(tmp_path) -> None:
     client = logged_in(owner_db=tmp_path / "owner.db")
-    before = client.get("/").text
+    before = client.get("/?day=week").text
     assert "Favourites" not in before
     assert before.index("T05 v T06") < before.index("T09 v T10")  # kickoff order
     response = client.post("/favourite", data={"team": "T10", "on": "1", "next": MATCH})
     assert response.status_code == 303 and response.headers["location"] == MATCH
-    after = client.get("/").text
+    after = client.get("/?day=week").text
     favourites = section(after, ">Favourites<", 'id="E0"')
     assert "T09 v T10" in favourites and "T05 v T06" not in favourites
     league = section(after, 'id="E0"', 'id="SP1"')
     assert league.index("T09 v T10") < league.index("T05 v T06")  # starred first within the day
     client.post("/favourite", data={"team": "T10", "on": "0", "next": "/"})
-    assert "Favourites" not in client.get("/").text
+    assert "Favourites" not in client.get("/?day=week").text
 
 
 def test_the_match_page_has_a_star_for_each_team(tmp_path) -> None:

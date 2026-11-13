@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ p.home }} v {{ p.away }}{% endblock %}
 {% block body %}
-<a class="back" href="/">‹ Fixtures</a>
+<a class="back" href="/">‹ Games</a>
 <h1>{{ p.home }} v {{ p.away }}</h1>
 <p class="sub">{{ league }} · {{ day }}{% if time %}, {{ time }}{% endif %}</p>
 <div class="stars">
@@ -15,6 +15,9 @@
   </form>
   {% endfor %}
 </div>
+{% if not started %}
+<a class="btn" href="{{ here }}/builder" style="margin: 0 0 12px">{{ icon("builder") }}Same-match builder</a>
+{% endif %}
 {% if p.little_data %}
 <p class="note">Little data for {{ p.little_data|join(" and ") }} (fewer than 10 matches stored,
   usually a newly promoted team). These chances are rougher than usual.</p>

@@ -62,12 +62,12 @@ class Clock:
 
 def client_for(predictor=None, fixtures=lambda: FIXTURES, clock=None, owner_db=None,
                now=lambda: datetime(2026, 6, 1, 0, 0, tzinfo=timezone.utc),
-               results=lambda first, last: {}) -> TestClient:
+               results=lambda first, last: {}, **more) -> TestClient:
     one = predictor or FakePredictor()
     app = create_app(predictors={code: one for code in ("E0", "SP1", "E1")}, fixtures=fixtures,
                      pin="4821",
                      secret="test-secret", today=lambda: TODAY, tz=ZoneInfo("Africa/Lagos"),
-                     clock=clock or Clock(), now=now, results=results,
+                     clock=clock or Clock(), now=now, results=results, **more,
                      owner_db=owner_db or Path(tempfile.mkdtemp()) / "owner.db")
     return TestClient(app, follow_redirects=False)
 
@@ -133,7 +133,7 @@ def test_five_wrong_pins_lock_the_form_for_a_minute() -> None:
 # --- fixtures page -----------------------------------------------------------------------
 
 def test_fixtures_page_shows_the_next_seven_days_grouped_by_date() -> None:
-    html = logged_in().get("/").text
+    html = logged_in().get("/?day=week").text
     assert "T19" in html and "T05" in html and "T03" in html
     assert "T01" not in html and "T07" not in html
     assert html.index("Monday 1 June") < html.index("T19") < html.index("Saturday 6 June") \
@@ -143,7 +143,7 @@ def test_fixtures_page_shows_the_next_seven_days_grouped_by_date() -> None:
 
 
 def test_fixtures_page_groups_matches_by_league_in_the_app_order() -> None:
-    html = logged_in().get("/").text
+    html = logged_in().get("/?day=week").text
     assert (html.index('id="E0">England: Premier League') < html.index("T19 v T00")
             < html.index('id="SP1">Spain: La Liga') < html.index("Sevilla v Betis")
             < html.index('id="E1">England: Championship') < html.index("Leeds v Hull"))
@@ -195,7 +195,7 @@ def test_match_page_shows_chance_fair_odds_label_and_reason() -> None:
 
 def test_team_names_are_escaped_on_both_pages() -> None:
     client = logged_in()
-    index = client.get("/").text
+    index = client.get("/?day=week").text
     link = re.search(r'href="(/match/[^"]*Evil[^"]*)"', index).group(1)
     for html in (index, client.get(link).text):
         assert "<i>Evil" not in html
@@ -262,7 +262,7 @@ def test_real_match_page_labels_tested_and_untested_markets(real_client) -> None
 
 
 def test_real_match_page_for_an_unknown_team_has_a_little_data_note(real_client) -> None:
-    link = re.search(r'href="(/match/[^"]*Evil[^"]*)"', real_client.get("/").text).group(1)
+    link = re.search(r'href="(/match/[^"]*Evil[^"]*)"', real_client.get("/?day=week").text).group(1)
     response = real_client.get(link)
     assert response.status_code == 200
     assert "Little data" in response.text and "Match result" in response.text

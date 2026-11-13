@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Join slips{% endblock %}
+{% block body %}
+<a class="back" href="/tools">‹ Tools</a>
+<h1>Join</h1>
+<p class="sub">Paste lines you copied from this app's slips, one a row, like
+  “Home v Away: Over 2.5 goals”. Lines for open games are added to your slip.</p>
+{% if result %}
+<section class="card">
+  <h3>Joined</h3>
+  <p>{{ result.added }} {{ "line" if result.added == 1 else "lines" }} added.
+    {% if result.already %}{{ result.already }} {{ "was" if result.already == 1 else "were" }} already on your slip.{% endif %}</p>
+  {% if result.unknown %}
+  <p class="note">Could not be read ({{ result.unknown|length }}): the game is not open, or the
+    line is not one this app shows.</p>
+  {% for line in result.unknown %}<div class="meeting">{{ line }}</div>{% endfor %}
+  {% endif %}
+</section>
+{% endif %}
+<section class="card">
+  <h3>Your slip now</h3>
+  {% if not lines %}
+  <p class="sub">Nothing on it yet.</p>
+  {% elif total.impossible %}
+  <p class="note">These selections can't all win: two of them in the same match rule each other
+    out.</p>
+  {% else %}
+  <p class="big">{{ total.chance|percent }}</p>
+  <p class="sub">Chance that all {{ lines }} {{ "selection wins" if lines == 1 else "selections win" }}{% if one_in %}:
+    about 1 in {{ one_in }}{% endif %}. Every line you join makes the slip harder to win.</p>
+  {% endif %}
+  <a class="btn quiet" href="/slip">Open my slip</a>
+</section>
+<form class="card" method="post" action="/tools/join">
+  <label for="text">Slip lines</label>
+  <textarea id="text" name="text" rows="6" placeholder="Arsenal v Chelsea: Over 2.5 goals"></textarea>
+  <button type="submit">{{ icon("join") }}Join to my slip</button>
+</form>
+{% endblock %}

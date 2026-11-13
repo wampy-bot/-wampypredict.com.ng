@@ -136,6 +136,7 @@ def _serve(paths: Paths, fetcher: Fetcher, server: Server, port: int,
                     for c in codes},
         fixtures=lambda: source.fetch_fixtures(codes), pin=pin, secret=secret,
         owner_db=paths.owner_db, results=lambda first, last: _stored_results(paths, first, last),
+        book_odds=lambda: source.fixture_odds(codes), football_db=paths.db,
         today=(lambda: today) if today else date.today)
     address = _lan_address()
     print(f"On this PC:    http://localhost:{port}")

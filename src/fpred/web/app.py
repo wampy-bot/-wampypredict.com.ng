@@ -1,5 +1,6 @@
-"""The phone pages: a PIN form, the week's fixtures by league, one page of market cards per
-match, and the slip.
+"""The phone pages: a PIN form, the games by day and league, one page of market cards per
+match, the slip and the report card. Quick slip, the Tools page and the same-match builder are
+added by ``fpred.web.extra``.
 
 Server-rendered HTML (Jinja2 with autoescape on). Every page except the PIN form needs a signed
 cookie. Chances are never shown as 0% or 100%: the model can't be certain, so the page can't be.
@@ -17,6 +18,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Protocol
 from urllib.parse import parse_qs, quote
 
@@ -25,6 +27,7 @@ import pandas as pd
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from markupsafe import Markup, escape
 
 from fpred.db import owner as store
 from fpred.evaluate.report import BEATS, NOT_YET
@@ -37,6 +40,7 @@ from fpred.sources.base import SourceError
 from fpred.timing import kicked_off as _kicked_off
 from fpred.timing import parse_utc as _parse_utc
 from fpred.value import Value, judge_value
+from fpred.web import extra
 
 log = logging.getLogger(__name__)
 
@@ -112,6 +116,15 @@ def _match_path(competition: str, home: str, away: str, match_date: str) -> str:
                                                                     match_date))
 
 
+def icon(name: str) -> Markup:
+    """One of the app's own line icons (drawn in ``base.html``)."""
+    return Markup('<svg class="ic" aria-hidden="true"><use href="#i-%s"/></svg>') % escape(name)
+
+
+def _no_odds() -> dict:
+    return {}
+
+
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -137,17 +150,20 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                today: Callable[[], date] = date.today, tz: tzinfo | None = None,
                clock: Callable[[], float] = time.monotonic,
                now: Callable[[], datetime] = _utc_now,
-               results: Callable[[str, str], Mapping[MatchKey, Result]] = _no_results
-               ) -> FastAPI:
+               results: Callable[[str, str], Mapping[MatchKey, Result]] = _no_results,
+               book_odds: Callable[[], Mapping] = _no_odds,
+               football_db: Path | None = None) -> FastAPI:
     """One predictor per league code. ``fixtures`` returns upcoming matches
     (``FIXTURE_COLUMNS``); ``owner_db`` holds favourites, the slip, frozen predictions and what
     the owner typed; ``results(first, last)`` gives the stored results between two dates;
+    ``book_odds()`` gives bookmaker odds listed with the fixtures, by (league, date, home, away)
+    then line key; ``football_db`` is the results database, for the analysis tools;
     ``tz=None`` = the PC's zone.
     """
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     env = Environment(loader=FileSystemLoader(_TEMPLATES), autoescape=select_autoescape(["html"]))
     env.filters.update(percent=percent, fair_odds=fair_odds, short_date=_short_date)
-    env.globals["BEATS"] = BEATS
+    env.globals.update(BEATS=BEATS, icon=icon)
     throttle = {"wrong": 0, "locked_until": 0.0}
 
     @contextmanager
@@ -159,6 +175,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
             conn.close()
 
     def page(name: str, status: int = 200, **context: object) -> HTMLResponse:
+        context.setdefault("nav", "games")
         if name != "login.html":
             with owner() as conn:
                 context["slip_count"] = len(store.picks(conn))
@@ -176,9 +193,35 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         for r in rows:
             r["kickoff_utc"] = r["kickoff_utc"] if isinstance(r["kickoff_utc"], str) else None
             r["time"] = _local_time(r["kickoff_utc"], tz)
+            r["started"] = _kicked_off(r["match_date"], r["kickoff_utc"], now(), today())
             r["league"] = LEAGUES.get(r["competition"], r["competition"])
         rows.sort(key=lambda r: (r["match_date"], r["kickoff_utc"] or "", r["home_team"]))
         return rows, newest
+
+    def select_day(rows: list[dict], wanted: str | None) -> tuple[list[dict], dict, list[dict]]:
+        """The day tabs (today, tomorrow, the weekend days, the whole week), the chosen one,
+        and its fixtures. With no usable choice: today if it has games, else the week."""
+        first = today()
+        days = [("today", "Today", first), ("tomorrow", "Tomorrow", first + timedelta(days=1))]
+        for offset in range(2, DAYS_AHEAD):
+            day = first + timedelta(days=offset)
+            if day.weekday() >= 5:
+                days.append((day.isoformat(), f"{day:%a} {day.day}", day))
+        tabs = []
+        for tab_id, label, day in days:
+            games = [r for r in rows if r["match_date"] == day.isoformat()]
+            where = label.lower() if tab_id in ("today", "tomorrow") else (
+                "on " + _day_heading(day.isoformat()))
+            tabs.append({"id": tab_id, "label": label, "rows": games, "where": where})
+        tabs.append({"id": "week", "label": "Week", "rows": rows,
+                     "where": f"in the next {DAYS_AHEAD} days"})
+        chosen = next((t for t in tabs if t["id"] == wanted), None)
+        if chosen is None:
+            chosen = tabs[0] if tabs[0]["rows"] else tabs[-1]
+        for tab in tabs:
+            tab["open"] = sum(1 for r in tab["rows"] if not r["started"])
+            tab["on"] = tab is chosen
+        return tabs, chosen, chosen["rows"]
 
     def find_fixture(rows: list[dict], competition: str, home: str, away: str,
                      match_date: str) -> dict | None:
@@ -231,10 +274,11 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         if not signed_in(request):
             return go("/login")
         try:
-            rows, newest = week()
+            all_rows, newest = week()
         except SourceError as exc:
             log.warning("no fixtures: %s", exc)
-            return message(200, "Fixtures", _NO_FIXTURES)
+            return message(200, "Games", _NO_FIXTURES)
+        tabs, tab, rows = select_day(all_rows, request.query_params.get("day"))
         with owner() as conn:
             starred = store.favourites(conn)
         for r in rows:
@@ -249,7 +293,9 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
             if days:
                 leagues.append({"code": code, "name": LEAGUES.get(code, code), "days": days})
         return page("index.html", leagues=leagues, favourites=[r for r in rows if r["fav"]],
-                    day_heading=_day_heading, newest=_day_heading(newest) if newest else None)
+                    day_heading=_day_heading, newest=_day_heading(newest) if newest else None,
+                    tabs=tabs, tab=tab, any_games=bool(all_rows),
+                    started=sum(1 for r in rows if r["started"]))
 
     @app.post("/favourite")
     async def favourite(request: Request) -> Response:
@@ -351,7 +397,8 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         values: dict[int, Value] = {
             p.item_id: judge_value(p.chance, p.book_odds, p.verdict)
             for p in kept if p.book_odds is not None and p.chance is not None}
-        return page("slip.html", slip=slip, total=total, one_in=one_in, filters=filters,
+        return page("slip.html", nav="slip", slip=slip, total=total, one_in=one_in,
+                    filters=filters,
                     levels=LEVELS, book_total=math.prod(typed) if typed else None,
                     book_complete=len(typed) == len(kept), values=values)
 
@@ -516,11 +563,16 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                           for r in frozen_rows}
         last = _parse_utc(last_run)
         return page(
-            "report.html", markets=calibration(frozen_rows, found),
+            "report.html", nav="report", markets=calibration(frozen_rows, found),
             versus=versus_forebet(frozen_rows, forebet_rows, found),
             calls=disagree_score(flags, found), profit=pretend_profit(typed_rows, found),
             frozen_matches=len(frozen_matches),
             waiting=sum(1 for m in frozen_matches if m not in found),
             last_run=last.astimezone(tz).strftime("%A %d %B, %H:%M") if last else None)
 
+    extra.add_routes(app, SimpleNamespace(
+        page=page, signed_in=signed_in, go=go, message=message, week=week, owner=owner,
+        select_day=select_day, find_fixture=find_fixture, todays_picks=todays_picks,
+        line_of=line_of, predictors=predictors, today=today, now=now, book_odds=book_odds,
+        football_db=football_db, match_path=_match_path, no_fixtures=_NO_FIXTURES))
     return app

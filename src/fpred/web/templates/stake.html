@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Stake size{% endblock %}
+{% block body %}
+<a class="back" href="/tools">‹ Tools</a>
+<h1>Stake size</h1>
+<p class="sub">A cautious stake for lines on your slip that have bookmaker odds typed in. Only
+  lines on tested markets that the app flags as value get a stake: a quarter of the Kelly stake,
+  and never more than {{ (cap * 100)|round|int }}% of your bank on one line.</p>
+<form class="card" method="post" action="/tools/stake">
+  <label for="bank">Your betting bank (money you can afford to lose)</label>
+  <input id="bank" name="bank" value="{{ '%g'|format(bank) if bank else '' }}" inputmode="decimal"
+         placeholder="e.g. 20000">
+  <button type="submit">Save</button>
+</form>
+{% if not lines %}
+<p class="card">Your slip has no lines with bookmaker odds yet. On the Slip page, type the
+  bookmaker's odds next to a line and come back.</p>
+{% else %}
+{% for p, s in lines %}
+<section class="card">
+  <div class="line first">
+    <span class="what">{{ p.home }} v {{ p.away }}: {{ p.label }}</span>
+    <span class="chance">{{ "%.2f"|format(s.amount) if s.amount else "–" }}</span>
+    <span class="badge{% if p.verdict == BEATS %} ok{% endif %}">{{ p.verdict }}</span>
+    <span class="odds">{{ p.chance|percent }} at {{ "%.2f"|format(p.book_odds) }}</span>
+  </div>
+  <p class="value{% if s.amount %} flag{% endif %}">{{ s.reason }}</p>
+</section>
+{% endfor %}
+{% if total %}
+<p class="card">All suggested stakes together: {{ "%.2f"|format(total) }}.</p>
+{% endif %}
+{% endif %}
+<p class="sub">These are single bets, each sized on its own; the tool does not size an
+  accumulator. The sums trust the model's chance, and in testing bookmakers were more accurate
+  than this model, which is why the stake is cut to a quarter and capped. A stake here is a
+  ceiling, not advice to bet.</p>
+{% endblock %}

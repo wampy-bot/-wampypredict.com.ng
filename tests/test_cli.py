@@ -170,7 +170,7 @@ def test_serve_listens_on_the_home_network_and_prints_the_phone_address(tmp_path
     assert "4821" not in out and "s3cret" not in out  # what is in the env file is never printed
     assert client.post("/login", data={"pin": "0000"}).status_code == 401
     assert client.post("/login", data={"pin": "4821"}).status_code == 303
-    page = client.get("/").text
+    page = client.get("/?day=week").text
     assert "Arsenal v Chelsea" in page and "Portugal: Primeira Liga" in page
     assert "Porto v Benfica" in page
 
