@@ -41,7 +41,9 @@ def test_pages_load_nothing_from_outside_and_never_claim_certainty(tmp_path) -> 
         response = client.get(path)
         assert response.status_code == 200, path
         html = response.text
-        assert "http://" not in html and "https://" not in html and "<link" not in html, path
+        assert "http://" not in html and "https://" not in html, path
+        for link in re.findall(r"<link [^>]*>", html):          # only our own manifest and icon
+            assert re.search(r'href="/[a-z]', link), (path, link)
         assert "<script src" not in html and "@import" not in html and "url(" not in html, path
         assert "100%" not in html and "sure" not in html.lower(), path
         assert "prefers-color-scheme: dark" in html, path

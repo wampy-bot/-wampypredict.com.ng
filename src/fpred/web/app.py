@@ -49,6 +49,7 @@ from fpred.value import Value, judge_value
 from fpred.research.cache import ResearchCache
 from fpred.web import extra, leagues
 from fpred.web.flags import flag
+from fpred.web.icon import icon_png, manifest_json
 from fpred.web.leagues import annotate_fixtures, main_pick
 
 log = logging.getLogger(__name__)
@@ -274,6 +275,20 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
 
     def message(status: int, title: str, text: str) -> HTMLResponse:
         return page("message.html", status, title=title, message=text)
+
+    # --- home-screen icon (no PIN: the phone fetches these without the cookie) -----------
+
+    @app.get("/manifest.webmanifest")
+    def manifest() -> Response:
+        return Response(manifest_json(), media_type="application/manifest+json")
+
+    @app.get("/icon-192.png")
+    def icon_small() -> Response:
+        return Response(icon_png(192), media_type="image/png")
+
+    @app.get("/icon-512.png")
+    def icon_large() -> Response:
+        return Response(icon_png(512), media_type="image/png")
 
     # --- PIN -----------------------------------------------------------------------------
 
