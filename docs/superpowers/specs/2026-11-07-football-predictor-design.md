@@ -443,6 +443,7 @@ Verdicts on the test seasons ("tested" = beats guessing; everything else "not re
 | Belgium (B1) | match result, half-time result, each team to score | none |
 | Turkey (T1) | match result, half-time result, over 1.5, over 2.5, each team to score, each team 3+ in either half | none |
 | Greece (G1) | match result, half-time result, each team to score, each team 3+ in either half | none |
+| Scotland (SC0) | match result, half-time result, each team to score, each team 3+ in either half | none |
 
 ## 11. Build order (design call)
 
