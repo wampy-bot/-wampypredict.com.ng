@@ -9,20 +9,23 @@ from tests.web.test_app import FIXTURES, logged_in
 PAGES = ("/", "/?day=week", "/slip", "/quick", "/tools", "/report",
          "/match/E0/T19/T00/2026-06-01", "/tools/split", "/tools/join", "/tools/odds",
          "/tools/returns", "/tools/hedge", "/tools/dutching", "/tools/stake", "/tools/compare",
-         "/tools/trends", "/match/E0/T19/T00/2026-06-01/builder")
+         "/tools/trends", "/match/E0/T19/T00/2026-06-01/builder", "/leagues", "/league/E0",
+         "/league/E0?tab=fixtures", "/league/E0?tab=stats")
 
 
 def test_every_page_has_the_bottom_menu_with_its_own_item_lit(tmp_path) -> None:
     client = logged_in(owner_db=tmp_path / "owner.db")
-    for path, item in (("/", "Games"), ("/quick", "Quick slip"), ("/tools", "Tools"),
+    for path, item in (("/", "Games"), ("/leagues", "Leagues"), ("/quick", "Quick slip"),
+                       ("/tools", "Tools"),
                        ("/report", "Report"), ("/tools/odds", "Tools")):
         html = client.get(path).text
         menu = html[html.index('<nav class="tabbar"'):]
-        for href in ('href="/"', 'href="/quick"', 'href="/tools"', 'href="/report"'):
+        for href in ('href="/"', 'href="/leagues"', 'href="/quick"', 'href="/tools"',
+                     'href="/report"'):
             assert href in menu, (path, href)
         lit = re.findall(r'<a href="[^"]*" aria-current="page">.*?</svg>([^<]+)</a>', menu)
         assert lit == [item], path
-        assert menu.count("<svg") == 4                     # an icon on every item
+        assert menu.count("<svg") == 5                     # an icon on every item
     assert "tabbar" not in client.get("/login").text.split("</style>")[1]   # no menu before the PIN
 
 

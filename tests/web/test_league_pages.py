@@ -1,0 +1,107 @@
+"""Step 8a pages (spec 10.7): leagues, research tables, streaks, referees and team pages."""
+
+import re
+from datetime import date, datetime, timezone
+
+import pytest
+
+from fpred.db.owner import connect_owner, freeze
+from fpred.evaluate.report import BEATS
+from tests.research.conftest import store, toy_league
+from tests.web.test_app import FakePredictor, client_for, logged_in
+
+TABLE = "/league/E0"
+
+
+@pytest.fixture(scope="module")
+def football_db(tmp_path_factory):
+    return store(tmp_path_factory.mktemp("leagues") / "football.db", toy_league())
+
+
+def client(tmp_path, football_db, **kwargs):
+    return logged_in(owner_db=tmp_path / "owner.db", football_db=football_db, **kwargs)
+
+
+def body(html: str) -> str:
+    return html[html.index("<main>"):html.index("<footer>")]
+
+
+# --- part 1: leagues ----------------------------------------------------------------------------
+
+def test_the_menu_has_a_leagues_button_and_the_list_has_our_leagues_with_flags(
+        tmp_path, football_db) -> None:
+    c = client(tmp_path, football_db)
+    menu = c.get("/").text
+    menu = menu[menu.index('<nav class="tabbar"'):]
+    assert 'href="/leagues"' in menu and "Leagues" in menu
+    html = body(c.get("/leagues").text)
+    for name in ("England: Premier League", "Spain: La Liga", "Italy: Serie A",
+                 "Germany: Bundesliga", "France: Ligue 1", "Netherlands: Eredivisie",
+                 "Portugal: Primeira Liga", "England: Championship"):
+        assert name in html, name
+    assert html.count('class="flag"') == 8 and 'href="/league/E0"' in html
+    assert "2025-26" in html                                   # the season shown for E0
+    assert client_for().get("/leagues").headers["location"] == "/login"
+
+
+def test_the_table_tab_has_every_column_form_boxes_and_the_note(tmp_path, football_db) -> None:
+    html = body(client(tmp_path, football_db).get(TABLE).text)
+    tabs = html[html.index('<nav class="tabs"'):]
+    tabs = tabs[:tabs.index("</nav>")]
+    for tab in ("Table", "Fixtures", "Results", "Stats"):
+        assert tab in tabs, tab
+    for header in ("P", "W", "D", "L", "GF", "GA", "GD", "Pts", "Last 5"):
+        assert f">{header}<" in html, header
+    assert html.count("<tr") == 21                             # header + 20 teams
+    assert len(re.findall(r'class="fbox [wdl]"', html)) == 100  # 5 boxes a team
+    assert "deductions" in html and "38" in html               # 38 games played
+    away = body(client(tmp_path, football_db).get(TABLE + "?venue=away").text)
+    assert ">19<" in away and 'aria-current="page">Away' in away
+
+
+def test_the_fixtures_tab_shows_our_main_pick_and_opens_the_match(tmp_path, football_db) -> None:
+    html = body(client(tmp_path, football_db).get(TABLE + "?tab=fixtures").text)
+    assert 'href="/match/E0/T19/T00/2026-06-01"' in html
+    assert "home label" in html and "50%" in html             # the likeliest of 1X2
+    assert "Sevilla" not in html                               # another league
+
+
+def test_the_results_tab_ticks_or_crosses_our_frozen_picks(tmp_path, football_db) -> None:
+    owner = tmp_path / "owner.db"
+    league = toy_league()
+    last = league[league["season"] == "2025-26"].iloc[-1]
+    conn = connect_owner(owner)
+    freeze(conn, "E0", last["match_date"], None,
+           FakePredictor(verdict=BEATS).predict(last["home_team"], last["away_team"], date(2026, 5, 1)),
+           date(2026, 5, 1), datetime(2026, 5, 1, tzinfo=timezone.utc))
+    conn.close()
+    html = body(logged_in(owner_db=owner, football_db=football_db).get(TABLE + "?tab=results").text)
+    score = f'{int(last["home_goals"])}-{int(last["away_goals"])}'
+    assert f'{last["home_team"]}' in html and score in html
+    won = last["home_goals"] > last["away_goals"]
+    assert ('class="hit"' if won else 'class="miss"') in html
+    assert html.count('class="hit"') + html.count('class="miss"') == 1
+
+
+def test_the_stats_tab_sorts_and_switches_venue_and_window(tmp_path, football_db) -> None:
+    c = client(tmp_path, football_db)
+    html = body(c.get(TABLE + "?tab=stats").text)
+    for header in ("GF", "GA", "BTTS", "Over 2.5", "Corners for", "Corners against", "Yellows",
+                   "Fouls", "Clean sheets", "Failed to score"):
+        assert header in html, header
+    assert "%" in html and "Past matches" in html
+    by_gf = body(c.get(TABLE + "?tab=stats&sort=goals_for").text)
+    teams = re.findall(r'<td class="team"><a [^>]*>([^<]+)</a>', by_gf)
+    assert len(teams) == 20 and teams[0] == "T19"              # the strongest attack
+    asc = body(c.get(TABLE + "?tab=stats&sort=goals_for&order=asc").text)
+    assert re.findall(r'<td class="team"><a [^>]*>([^<]+)</a>', asc)[-1] == "T19"
+    last6 = body(c.get(TABLE + "?tab=stats&window=last6&venue=home").text)
+    assert re.search(r'<td class="team">.*?</td>\s*<td>6</td>', last6, re.S)
+    assert "100%" not in by_gf
+
+
+def test_league_pages_refuse_unknown_leagues_and_say_when_there_is_no_data(tmp_path) -> None:
+    c = logged_in(owner_db=tmp_path / "owner.db")             # no results database
+    assert "results database" in c.get("/leagues").text
+    assert c.get("/league/XX9").status_code == 404
+    assert client_for().get(TABLE).headers["location"] == "/login"

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Leagues{% endblock %}
+{% block body %}
+<h1>Leagues</h1>
+<p class="sub">Tables, fixtures, results and team numbers for each league, from the stored
+  results.</p>
+{% if not ready %}
+<p class="card">{{ message_text }}</p>
+{% else %}
+{% for item in items %}
+<a class="card fixture" href="/league/{{ item.code|urlencode }}">
+  {{ flag(item.code) }}
+  <span class="teams">{{ item.league_name }}
+    <span class="league">{% if item.season %}{{ item.season }}{% if item.leader %} · top: {{ item.leader.team }}, {{ item.leader.points }} pts{% endif %}{% else %}no results stored{% endif %}
+      · {{ item.open }} {{ "game" if item.open == 1 else "games" }} in the next 7 days</span></span>
+  <span class="go" aria-hidden="true">›</span>
+</a>
+{% endfor %}
+{% endif %}
+{% endblock %}

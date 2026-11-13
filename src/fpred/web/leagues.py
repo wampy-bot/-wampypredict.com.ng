@@ -1,0 +1,160 @@
+"""The league pages (spec 10.7, step 8a): the list of leagues and one page per league with its
+table, fixtures, results, stats and streaks.
+
+Every table comes from ``fpred.research`` through the day's cache, so it is worked out once and
+reused. ``add_routes`` hangs the pages on the app; ``ctx`` carries the helpers ``create_app``
+already has.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from urllib.parse import quote, urlencode
+
+from fastapi import FastAPI, Request
+from fastapi.responses import Response
+
+from fpred.db import owner as store
+from fpred.leagues import LEAGUES
+from fpred.predict import MatchPrediction
+from fpred.research.cache import Research
+from fpred.research.data import VENUES, WINDOW_NAMES
+from fpred.research.tables import sort_stats
+from fpred.sources.base import SourceError
+
+TABS: dict[str, str] = {"table": "Table", "fixtures": "Fixtures", "results": "Results",
+                        "stats": "Stats"}
+RECENT_RESULTS = 30
+_RESULT_KEYS = ("home", "draw", "away")
+# (field, header, kind): kind "share" shows a whole-number percent, "rate" one decimal
+STAT_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("games", "P", "int"), ("goals_for", "GF", "rate"), ("goals_against", "GA", "rate"),
+    ("btts", "BTTS", "share"), ("over25", "Over 2.5", "share"),
+    ("corners_for", "Corners for", "rate"), ("corners_against", "Corners against", "rate"),
+    ("yellows_for", "Yellows", "rate"), ("fouls_for", "Fouls", "rate"),
+    ("clean_sheets", "Clean sheets", "share"), ("failed_to_score", "Failed to score", "share"),
+)
+_NO_DATA = ("This needs the results database on the PC, and it was not found or has no matches "
+            "for this league. Run: uv run fpred load-history")
+
+
+def team_path(competition: str, team: str) -> str:
+    return f"/team/{quote(competition, safe='')}/{quote(team, safe='')}"
+
+
+def main_pick(prediction: MatchPrediction | None) -> tuple[str, float] | None:
+    """The likeliest of home win, draw and away win: (label, chance)."""
+    if prediction is None:
+        return None
+    lines = [line for card in prediction.cards if card.title == "Match result"
+             for line in card.lines if line.key in _RESULT_KEYS]
+    if not lines:
+        return None
+    best = max(lines, key=lambda line: line.chance)
+    return best.label, best.chance
+
+
+def link_maker(base: str, current: dict[str, str]):
+    """``link(**changes)``: this page's address with some query values changed."""
+    def link(**changes: str) -> str:
+        values = {**current, **changes}
+        query = urlencode({k: v for k, v in values.items() if v})
+        return f"{base}?{query}" if query else base
+    return link
+
+
+def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
+    page, go, message = ctx.page, ctx.go, ctx.message
+
+    def research() -> Research | None:
+        return ctx.research.get(ctx.today()) if ctx.research is not None else None
+
+    def week_rows() -> list[dict]:
+        try:
+            rows, _ = ctx.week()
+        except SourceError:
+            return []
+        return rows
+
+    def predict(code: str, home: str, away: str) -> MatchPrediction | None:
+        try:
+            return ctx.predictors[code].predict(home, away, ctx.today())
+        except (ValueError, KeyError):
+            return None
+
+    @app.get("/leagues")
+    def leagues(request: Request) -> Response:
+        if not ctx.signed_in(request):
+            return go("/login")
+        found = research()
+        if found is None or found.matches.empty:
+            return page("leagues.html", nav="leagues", ready=False, message_text=_NO_DATA)
+        upcoming = week_rows()
+        items = []
+        for code in LEAGUES:
+            table = found.table(code)
+            items.append({
+                "code": code, "league_name": LEAGUES[code], "season": found.season(code),
+                "leader": table[0] if table else None,
+                "open": sum(1 for r in upcoming if r["competition"] == code and not r["started"])})
+        return page("leagues.html", nav="leagues", ready=True, items=items)
+
+    @app.get("/league/{code}")
+    def league(request: Request, code: str) -> Response:
+        if not ctx.signed_in(request):
+            return go("/login")
+        if code not in LEAGUES:
+            return message(404, "League", "This app does not cover that league.")
+        found = research()
+        q = request.query_params
+        tab = q.get("tab") if q.get("tab") in TABS else "table"
+        venue = q.get("venue") if q.get("venue") in VENUES else "all"
+        window = q.get("window") if q.get("window") in WINDOW_NAMES else "season"
+        sort, order = q.get("sort", ""), "asc" if q.get("order") == "asc" else "desc"
+        current = {"tab": tab, "venue": venue, "window": window, "sort": sort, "order": order}
+        context: dict[str, object] = {
+            "code": code, "league_name": LEAGUES[code], "tab": tab, "tabs": TABS,
+            "venue": venue, "venues": VENUES, "window": window, "windows": WINDOW_NAMES,
+            "link": link_maker(f"/league/{quote(code)}", current), "team_path": team_path,
+            "ready": found is not None and found.season(code) is not None,
+            "season": found.season(code) if found is not None else None, "no_data": _NO_DATA}
+        if context["ready"] and found is not None:
+            if tab == "table":
+                context["table"] = found.table(code, venue)
+            elif tab == "stats":
+                stats = found.stats([code], venue, window)
+                context.update(stats=sort_stats(stats, sort or "team", order == "desc"),
+                               columns=STAT_COLUMNS, sort=sort, order=order)
+            elif tab == "results":
+                context["results"] = recent_results(found, code)
+        if tab == "fixtures":
+            fixtures = [r for r in week_rows() if r["competition"] == code]
+            for r in fixtures:
+                r["pick"] = None if r["started"] else main_pick(
+                    predict(code, r["home_team"], r["away_team"]))
+                r["path"] = ctx.match_path(code, r["home_team"], r["away_team"],
+                                           r["match_date"])
+            context["fixtures"] = fixtures
+        return page("league.html", nav="leagues", **context)
+
+    def recent_results(found: Research, code: str) -> list[dict]:
+        """The season's newest results, with our frozen pick where there was one."""
+        matches = found.season_matches(code).iloc[::-1][:RECENT_RESULTS]
+        with ctx.owner() as conn:
+            frozen = [r for r in store.frozen(conn)
+                      if r["competition"] == code and r["key"] in _RESULT_KEYS]
+        picks: dict[tuple[str, str, str], tuple[str, str, float]] = {}
+        for r in frozen:
+            match = (r["match_date"], r["home"], r["away"])
+            if match not in picks or r["chance"] > picks[match][2]:
+                picks[match] = (r["key"], r["label"], float(r["chance"]))
+        out = []
+        for m in matches.itertuples():
+            hg, ag = int(m.home_goals), int(m.away_goals)
+            outcome = "home" if hg > ag else "draw" if hg == ag else "away"
+            pick = picks.get((m.match_date, m.home_team, m.away_team))
+            out.append({"date": m.match_date, "home": m.home_team, "away": m.away_team,
+                        "score": f"{hg}-{ag}",
+                        "pick": None if pick is None else {
+                            "label": pick[1], "chance": pick[2], "hit": pick[0] == outcome}})
+        return out

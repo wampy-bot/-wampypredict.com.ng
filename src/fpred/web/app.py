@@ -46,7 +46,9 @@ from fpred.sources.base import SourceError
 from fpred.timing import kicked_off as _kicked_off
 from fpred.timing import parse_utc as _parse_utc
 from fpred.value import Value, judge_value
-from fpred.web import extra
+from fpred.research.cache import ResearchCache
+from fpred.web import extra, leagues
+from fpred.web.flags import flag
 
 log = logging.getLogger(__name__)
 
@@ -178,7 +180,8 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     env = Environment(loader=FileSystemLoader(_TEMPLATES), autoescape=select_autoescape(["html"]))
     env.filters.update(percent=percent, fair_odds=fair_odds, short_date=_short_date)
-    env.globals.update(BEATS=BEATS, icon=icon)
+    env.globals.update(BEATS=BEATS, icon=icon, flag=flag, team_path=leagues.team_path)
+    research = ResearchCache(football_db, tuple(predictors)) if football_db else None
     throttle = {"wrong": 0, "locked_until": 0.0}
 
     @contextmanager
@@ -633,4 +636,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         select_day=select_day, find_fixture=find_fixture, todays_picks=todays_picks,
         line_of=line_of, predictors=predictors, today=today, now=now, book_odds=book_odds,
         football_db=football_db, match_path=_match_path, no_fixtures=_NO_FIXTURES))
+    leagues.add_routes(app, SimpleNamespace(
+        page=page, signed_in=signed_in, go=go, message=message, week=week, owner=owner,
+        predictors=predictors, today=today, match_path=_match_path, research=research))
     return app

@@ -334,6 +334,50 @@ multiplied and marked approximate), and one button adds them to the slip.
 
 **Left out on purpose (owner):** booking-code converter, arbitrage finder, player tools.
 
+### 10.7 Leagues, research tables, streaks, referees and team pages (owner, 2026-11-13)
+
+Rules **(owner)**: the design and wording are the app's own; nothing is copied from Statz or any
+other app (names, text, logo or layout). Only the football-data.co.uk results already in the
+database and this app's own model are used; nothing is fetched from statz.ai or any other site.
+Everything here except "our pick" is a count of past matches, and the pages say so.
+
+**Step 8a** (built at step 8a):
+
+1. **Leagues:** a Leagues button in the bottom menu opens the eight leagues, each with a
+   country flag drawn by the app. Each league has tabs:
+   - *Table:* P W D L GF GA GD Pts and the last 5 results as coloured boxes (W green, D grey,
+     L red, newest first), for all matches, home only or away only. Ordered by points, goal
+     difference, goals scored. A note says points deductions are not included (the free files
+     do not have them) and that leagues splitting ties on head-to-head may differ.
+   - *Fixtures:* the league's games in the next 7 days with our main pick (the likeliest of
+     home win, draw, away win) and its chance; tap opens the match page.
+   - *Results:* the season's newest 30 scores, with a tick or cross where a prediction was
+     frozen before kickoff (its likeliest 1X2 outcome).
+   - *Stats:* one row per team, sorted by any column: goals for and against per game, both
+     teams scored %, over 2.5 %, corners for and against, yellow cards, fouls, clean sheet %,
+     failed to score %; all, home or away; last 6, last 10 or the season.
+   - *Streaks:* the league's active streaks (part 3).
+2. **Research tables** across all leagues, sorted by any column, filtered by league and last
+   6 / last 10 / season: both teams to score, goals (over 1.5, 2.5, 3.5), corners, cards.
+3. **Streaks:** active streaks of 3 or more games (adjustable): wins, unbeaten, without a win,
+   losses, both teams scored, not both scored, over 2.5, under 2.5, clean sheets, failed to
+   score, scored in every game; overall, home only and away only; filtered by league and type;
+   with each team's next match.
+4. **Referees:** England only, because only the Premier League and Championship files name the
+   referee (the page says so): games, yellow and red cards per game, fouls per game, home win %.
+   The match page shows the referee's numbers when the fixture list names one.
+5. **Team page:** tapping a team name opens it: last 5 as boxes, last 10 results, home and away
+   records, averages, active streaks, and the next fixtures (up to 3) with our picks.
+
+Design calls: "this season" is the season of the league's newest stored result; last 6 and
+last 10 are a team's latest league games of this season (after the home or away filter); a
+streak counts this season's league games only. Percentages in tables are whole numbers under a
+"%" heading. The tables are worked out the first time a page needs them after each daily update
+(the database file changes) and then reused, so pages stay fast.
+
+**Step 8b:** named by the owner on 2026-11-13 but not described yet. To be written down with
+the owner before it is built.
+
 ## 11. Build order (design call)
 
 Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
@@ -465,6 +509,9 @@ Reordered 2026-11-08 so the owner reaches a Chrome page sooner **(owner)**:
    bookmaker odds of 9.25), which is where a goals model is most often wrong, so the page
    repeats that bookmakers were more accurate than the model in testing.
 8. Champions League and Europa League.
+8a. Leagues, research tables, streaks, referees and team pages (section 10.7)
+   **(owner, 2026-11-13)**. Being built 2026-11-13, one commit per part.
+8b. Not described yet (section 10.7).
 9. Tier-2 countries.
 10. Later idea **(owner, 2026-11-08)**: a "Jarvis"-style assistant inside the app that answers
     plain-language questions ("which matches this weekend look best for over 2.5?", "build a

@@ -12,6 +12,7 @@
   --home: #0f7a43; --draw: #8a958e; --away: #c2611f;
   --ok-bg: #d9f2e2; --ok-ink: #0e5a30; --warn-bg: #f6edd2; --warn-ink: #6b4e06;
   --shadow: 0 6px 18px rgba(16, 35, 26, .08);
+  --win: #1f9a55; --loss: #c8412f; --level: #8a958e;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -20,6 +21,7 @@
     --home: #3fb878; --draw: #6f7b74; --away: #e08a4c;
     --ok-bg: #153a25; --ok-ink: #a5e6bf; --warn-bg: #3a3115; --warn-ink: #ecd58e;
     --shadow: 0 6px 18px rgba(0, 0, 0, .35);
+    --win: #2fae69; --loss: #d9604f; --level: #6f7b74;
   }
 }
 * { box-sizing: border-box; }
@@ -178,6 +180,29 @@ nav.tabbar a { flex: 1; display: flex; flex-direction: column; align-items: cent
   padding: 6px 0; font-size: .72rem; font-weight: 700; color: var(--soft); border-radius: 16px;
   min-height: 52px; justify-content: center; }
 nav.tabbar a[aria-current] { color: var(--pitch); background: var(--tint); }
+svg.flag { width: 30px; height: 20px; border-radius: 4px; flex: none;
+  box-shadow: 0 0 0 1px var(--line); }
+h1.withflag { display: flex; align-items: center; gap: 10px; }
+.chips a.on { background: var(--pitch); border-color: var(--pitch); color: var(--bg); }
+table.data { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .88rem;
+  white-space: nowrap; }
+table.data th, table.data td { padding: 8px 6px; border-top: 1px solid var(--line);
+  text-align: right; }
+table.data th { color: var(--soft); font-weight: 700; font-size: .78rem; vertical-align: bottom; }
+table.data th a { color: inherit; }
+table.data .team { text-align: left; position: sticky; left: 0; background: var(--card);
+  font-weight: 700; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; }
+table.data td.team a { color: var(--ink); }
+.card.scroll { padding: 6px 4px; }
+.fbox { display: inline-block; width: 20px; height: 20px; line-height: 20px; border-radius: 6px;
+  margin-left: 2px; text-align: center; font-size: .72rem; font-weight: 800; color: #ffffff; }
+.fbox.w { background: var(--win); } .fbox.d { background: var(--level); }
+.fbox.l { background: var(--loss); }
+.result { display: flex; gap: 12px; align-items: center; }
+.result .when { color: var(--soft); min-width: 5.5rem; font-size: .85rem; }
+.result .teams { flex: 1; }
+.result .teams a { font-weight: 600; }
+.hit { color: var(--win); font-weight: 700; } .miss { color: var(--loss); font-weight: 700; }
 footer { color: var(--soft); font-size: .8rem; margin-top: 24px; }
 </style>
 </head>
@@ -187,6 +212,7 @@ footer { color: var(--soft); font-size: .8rem; margin-top: 24px; }
   <symbol id="i-games" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8l3.6 2.6-1.4 4.2H9.8l-1.4-4.2z"/><path d="M12 3.2V8M20.4 9.6l-4.8 1M17.4 19l-3.2-4.2M6.6 19l3.2-4.2M3.6 9.6l4.8 1"/></symbol>
   <symbol id="i-quick" viewBox="0 0 24 24"><path d="M13.5 2.5L5 13.5h6l-1 8 8.5-11h-6z"/></symbol>
   <symbol id="i-tools" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></symbol>
+  <symbol id="i-leagues" viewBox="0 0 24 24"><path d="M8 3.5h8v5.5a4 4 0 0 1-8 0z"/><path d="M8 5.5H5.5a3 3 0 0 0 3 4M16 5.5h2.5a3 3 0 0 1-3 4"/><path d="M12 13v4M9 20.5h6M10 17h4v3.5h-4z"/></symbol>
   <symbol id="i-report" viewBox="0 0 24 24"><path d="M4 20.5h16"/><rect x="5.5" y="11" width="3" height="6.5" rx="1"/><rect x="10.5" y="6" width="3" height="11.5" rx="1"/><rect x="15.5" y="9" width="3" height="8.5" rx="1"/></symbol>
   <symbol id="i-slip" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></symbol>
   <symbol id="i-split" viewBox="0 0 24 24"><path d="M12 21v-7"/><path d="M12 14c0-4-6-4-6-9M12 14c0-4 6-4 6-9"/><path d="M3.5 7L6 4.5 8.5 7M15.5 7L18 4.5 20.5 7"/></symbol>
@@ -213,7 +239,7 @@ afford to lose.</footer>
 </main>
 {% if slip_count is defined %}
 <nav class="tabbar" aria-label="Menu"><div class="in">
-  {% for id, href, text in (("games", "/", "Games"), ("quick", "/quick", "Quick slip"), ("tools", "/tools", "Tools"), ("report", "/report", "Report")) %}
+  {% for id, href, text in (("games", "/", "Games"), ("leagues", "/leagues", "Leagues"), ("quick", "/quick", "Quick slip"), ("tools", "/tools", "Tools"), ("report", "/report", "Report")) %}
   <a href="{{ href }}"{% if nav == id %} aria-current="page"{% endif %}>{{ icon(id) }}{{ text }}</a>
   {% endfor %}
 </div></nav>

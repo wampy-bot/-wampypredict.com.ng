@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}{{ league_name }}{% endblock %}
+{% macro share(x) %}{{ "–" if x is none else (x * 100)|round|int }}{% endmacro %}
+{% macro rate(x) %}{{ "–" if x is none else "%.1f"|format(x) }}{% endmacro %}
+{% macro team(t) %}<a href="{{ team_path(code, t) }}">{{ t }}</a>{% endmacro %}
+{% macro switch(name, options, chosen) %}
+<nav class="chips" aria-label="{{ name }}">
+  {% for id, text in options.items() %}
+  <a href="{{ link(**{name: id}) }}"{% if id == chosen %} class="on" aria-current="page"{% endif %}>{{ text }}</a>
+  {% endfor %}
+</nav>
+{% endmacro %}
+{% block body %}
+<a class="back" href="/leagues">‹ Leagues</a>
+<h1 class="withflag">{{ flag(code) }}{{ league_name }}</h1>
+{% if season %}<p class="sub">Season {{ season }}, from the stored results.</p>{% endif %}
+<nav class="tabs" aria-label="League">
+  {% for id, text in tabs.items() %}
+  <a href="{{ link(tab=id, sort='', order='') }}"{% if id == tab %} class="on" aria-current="page"{% endif %}>{{ text }}</a>
+  {% endfor %}
+</nav>
+
+{% if tab == "fixtures" %}
+{% for m in fixtures %}
+<a class="card fixture{% if m.started %} off{% endif %}" href="{{ m.path }}">
+  <span class="time">{{ m.time or "–" }}</span>
+  <span class="teams">{{ m.home_team }} v {{ m.away_team }}
+    <span class="league">{{ m.match_date|short_date }}{% if m.started %} · started{% elif m.pick %} · our pick: {{ m.pick[0] }} {{ m.pick[1]|percent }}{% endif %}</span></span>
+  <span class="go" aria-hidden="true">›</span>
+</a>
+{% else %}
+<p class="card">No fixtures for this league in the next 7 days. football-data.co.uk adds the
+  next round a few days before it is played.</p>
+{% endfor %}
+{% if fixtures %}<p class="sub">Our pick is the likeliest of home win, draw and away win. Tap a
+  game for every market and the reasons.</p>{% endif %}
+
+{% elif not ready %}
+<p class="card">{{ no_data }}</p>
+
+{% elif tab == "table" %}
+{{ switch("venue", venues, venue) }}
+<div class="card scroll">
+<table class="data">
+  <tr><th>#</th><th class="team">Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>Pts</th><th>Last 5</th></tr>
+  {% for r in table %}
+  <tr><td>{{ r.position }}</td><td class="team">{{ team(r.team) }}</td><td>{{ r.played }}</td><td>{{ r.won }}</td><td>{{ r.drawn }}</td><td>{{ r.lost }}</td><td>{{ r.gf }}</td><td>{{ r.ga }}</td><td>{{ "%+d"|format(r.gd) if r.gd else 0 }}</td><td><b>{{ r.points }}</b></td>
+    <td class="form">{% for x in r.form %}<span class="fbox {{ x|lower }}">{{ x }}</span>{% endfor %}</td></tr>
+  {% endfor %}
+</table>
+</div>
+<p class="sub">Last 5 is newest first. Ordered by points, goal difference, then goals scored.
+  Points deductions are not in the free data, so they are not included, and leagues that split
+  ties on head-to-head can order a few teams differently.</p>
+
+{% elif tab == "results" %}
+{% for r in results %}
+<div class="card result">
+  <span class="when">{{ r.date|short_date }}</span>
+  <span class="teams">{{ team(r.home) }} <b>{{ r.score }}</b> {{ team(r.away) }}
+    {% if r.pick %}<span class="league">Our pick: {{ r.pick.label }} ({{ r.pick.chance|percent }})
+      {% if r.pick.hit %}<span class="hit">✓ right</span>{% else %}<span class="miss">✗ wrong</span>{% endif %}</span>{% endif %}</span>
+</div>
+{% else %}
+<p class="card">No results stored for this season yet.</p>
+{% endfor %}
+<p class="sub">The newest {{ results|length }} results. A tick or cross appears only where a
+  prediction was frozen before kickoff.</p>
+
+{% elif tab == "stats" %}
+{{ switch("venue", venues, venue) }}
+{{ switch("window", windows, window) }}
+<div class="card scroll">
+<table class="data">
+  <tr><th class="team">Team</th>
+    {% for field, header, kind in columns %}
+    <th><a href="{{ link(sort=field, order='asc' if sort == field and order == 'desc' else 'desc') }}">{{ header }}{% if kind == "share" %} %{% endif %}{% if sort == field %}{{ " ▾" if order == "desc" else " ▴" }}{% endif %}</a></th>
+    {% endfor %}</tr>
+  {% for s in stats %}
+  <tr><td class="team">{{ team(s.team) }}</td>
+    {% for field, header, kind in columns %}
+    <td>{% if kind == "share" %}{{ share(s[field]) }}{% elif kind == "rate" %}{{ rate(s[field]) }}{% else %}{{ s[field] }}{% endif %}</td>
+    {% endfor %}</tr>
+  {% endfor %}
+</table>
+</div>
+<p class="sub">Past matches, not predictions. Tap a heading to sort; tap again to turn it round.
+  GF and GA are goals a game, corners, yellows and fouls are per game, and the % columns are
+  the share of games. Last 6 and Last 10 are each team's latest league games this season
+  (home or away only, if chosen).</p>
+{% endif %}
+{% endblock %}
