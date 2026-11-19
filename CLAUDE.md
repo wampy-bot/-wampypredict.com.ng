@@ -15,7 +15,8 @@ Personal app that turns free football data into honest match probabilities. Desi
 - Test the count markets (corners, cards, shots, saves, fouls, reds): `uv run fpred tune-counts`
   (all leagues, about 12 minutes; writes `data/count_settings_<code>.json`).
 - Daily job: `uv run fpred daily` (refresh results, freeze the next 7 days, count settled).
-  Task Scheduler setup: `scripts/install-daily-task.ps1`.
+  Task Scheduler setup: `scripts/install-daily-task.ps1` (runs it at 08:00, 12:00 and 18:00;
+  re-run the script after changing it).
 - Report card for the one-month test: the Report page (`/report`), built by
   `src/fpred/report_card.py` from frozen predictions and stored results; nothing is saved.
 - Leagues and their page names live in `src/fpred/leagues.py`.
@@ -51,7 +52,8 @@ Personal app that turns free football data into honest match probabilities. Desi
 - `src/ingestion/` was made by another tool (FreeLLMAPI): untracked and unused. Don't import, edit or
   commit it.
 - Frozen predictions (`predictions` in `data/owner.db`) are written once per match per day
-  and never updated or deleted; only `INSERT OR IGNORE`. The report scores the last copy issued
+  and never updated or deleted; only `INSERT OR IGNORE`, and `freeze()` skips a match that
+  already has a copy that day, so a day's copy is always one whole prediction. The report scores the last copy issued
   before kickoff (`frozen()` in `src/fpred/db/owner.py`).
 - `data/owner.db` also holds the owner's favourites, slip, filters and typed odds. It is not rebuildable from
   `data/raw/`, so never delete it when rebuilding `data/football.db`.

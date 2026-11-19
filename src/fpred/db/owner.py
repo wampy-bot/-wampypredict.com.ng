@@ -148,8 +148,15 @@ def freeze(conn: sqlite3.Connection, competition: str, match_date: str, kickoff_
            prediction: MatchPrediction, issued_on: date, now: datetime) -> int:
     """Store today's copy of every line of ``prediction``; returns how many rows were new.
 
-    A second call on the same day changes nothing, so a frozen row is never edited.
+    A second call on the same day changes nothing, so a frozen row is never edited and a day's
+    copy is always one whole prediction: when new results move a ladder line between two runs
+    (say 8.5 corners to 9.5), the later run does not add its lines to the first run's copy.
     """
+    if conn.execute(
+            f"SELECT 1 FROM predictions WHERE {_MATCH} AND issued_on = ? LIMIT 1",
+            (competition, match_date, prediction.home, prediction.away,
+             issued_on.isoformat())).fetchone():
+        return 0
     rows = [(competition, match_date, prediction.home, prediction.away, kickoff_utc,
              issued_on.isoformat(), _stamp(now), card.title, line.key, line.label,
              float(line.chance), line.verdict, int(bool(prediction.little_data)))

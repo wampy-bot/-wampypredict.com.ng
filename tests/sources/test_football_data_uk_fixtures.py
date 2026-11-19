@@ -158,3 +158,16 @@ def test_fixture_referees_are_read_where_the_file_names_one(tmp_path) -> None:
     src.fetch_fixtures("E0")
     assert src.fixture_referees("E0") == {("E0", "2026-11-14", "Arsenal", "Chelsea"): "M Oliver"}
     assert len(fetch.calls) == 1
+
+
+def test_fixtures_can_be_asked_for_fresh_even_when_the_stored_copy_is_new(tmp_path) -> None:
+    src, fetch, clock = make(tmp_path)
+    src.fetch_fixtures("E0")
+    clock.now += timedelta(hours=4)
+    src.fetch_fixtures("E0")
+    assert len(fetch.calls) == 1                          # the pages reuse a copy under 6 hours
+    src.fetch_fixtures("E0", max_age=timedelta(0))
+    assert len(fetch.calls) == 2                          # the daily job always asks again
+    fetch.fail = True
+    stored = src.fetch_fixtures("E0", max_age=timedelta(0))
+    assert len(stored) == 2                               # offline: the stored copy is used

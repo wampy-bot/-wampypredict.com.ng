@@ -1,9 +1,11 @@
 """The daily job (spec 10.4): refresh results, freeze the coming week's predictions, and count
 what has been settled.
 
-Run it once a day (``uv run fpred daily``; Windows Task Scheduler does this). If the PC was off,
-the next run catches up on results, because the current season's file always holds every match
-played so far. Predictions can't be caught up: a day with no run has no frozen copy, and the
+Windows Task Scheduler runs it at 08:00, 12:00 and 18:00, so a morning without internet is tried
+again later the same day. Running it again on the same day does no harm: results are updated in
+place, and a match's frozen copy for the day is the first one made, never added to. If the PC was
+off, the next run catches up on results, because the current season's file always holds every
+match played so far. Predictions can't be caught up: a day with no run has no frozen copy, and the
 report card only ever scores copies frozen before kickoff.
 """
 
@@ -68,7 +70,8 @@ def run_daily(paths: Paths, source, today: date, now: datetime) -> DailySummary:
     owner = store.connect_owner(paths.owner_db)
     try:
         try:
-            table = source.fetch_fixtures(codes)
+            # always ask again: a new round may have been published since the last run
+            table = source.fetch_fixtures(codes, max_age=timedelta(0))
         except SourceError as exc:
             log.warning("no fixtures: %s", exc)
             summary.fixtures_error = str(exc)

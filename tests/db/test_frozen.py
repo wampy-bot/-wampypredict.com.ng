@@ -52,6 +52,18 @@ def test_a_prediction_is_frozen_once_a_day_and_never_edited(tmp_path) -> None:
     conn.close()
 
 
+def test_a_later_run_the_same_day_adds_no_lines_even_when_the_lines_changed(tmp_path) -> None:
+    """New results between two runs can move a ladder line (8.5 corners -> 9.5). The day's
+    copy must stay the first run's, whole: never a mix of two predictions."""
+    conn = connect_owner(tmp_path / "owner.db")
+    assert issue(conn, 17, extra_key="corners_over_8.5") == 3
+    assert issue(conn, 17, hour=12, extra_key="corners_over_9.5") == 0
+    keys = sorted(r["key"] for r in conn.execute("SELECT key FROM predictions"))
+    assert keys == ["corners_over_8.5", "draw", "home"]
+    assert issue(conn, 18, extra_key="corners_over_9.5") == 3     # the next day is a new copy
+    conn.close()
+
+
 def test_the_last_issue_before_kickoff_is_the_one_that_counts(tmp_path) -> None:
     conn = connect_owner(tmp_path / "owner.db")
     issue(conn, 17, home_chance=0.50, extra_key="corners_over_8.5")

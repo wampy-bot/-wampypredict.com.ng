@@ -224,6 +224,11 @@ that covers model error (builder sets it from replay results).
 
 Windows Task Scheduler runs one command each day: refresh sources, update the database, predict the
 next 7 days, settle finished matches. If the PC was off, the next run catches up.
+**Changed 2026-11-19 (owner):** it runs at 08:00, 12:00 and 18:00, because the 08:00 run failed on
+4 of 6 mornings with the internet down. Every run downloads the fixture list afresh (a new round
+can appear between runs). A second or third run the same day does no harm: results are updated
+in place, and a match's frozen copy for the day is the first one made, kept whole (a later run
+never adds lines to it, even when new results move a ladder line).
 
 ### 10.5 Slip filters, match extras and favourites (owner, 2026-11-10; built at step 7b)
 

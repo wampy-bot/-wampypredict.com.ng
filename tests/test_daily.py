@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
 import pytest
@@ -36,7 +36,8 @@ class FakeSource:
         label = f"{season_start}-{(season_start + 1) % 100:02d}"
         return self.league[self.league["season"] == label].reset_index(drop=True)
 
-    def fetch_fixtures(self, competitions) -> pd.DataFrame:
+    def fetch_fixtures(self, competitions, max_age=None) -> pd.DataFrame:
+        self.fixture_max_age = max_age
         if isinstance(self.fixtures, Exception):
             raise self.fixtures
         return self.fixtures
@@ -80,6 +81,50 @@ def test_running_twice_on_one_day_changes_nothing(paths, league) -> None:
     run_daily(paths, FakeSource(league), TODAY, NOW)
     again = run_daily(paths, FakeSource(league), TODAY, NOW)
     assert again.new_results == 0 and again.new_lines == 0 and again.frozen_matches == 2
+
+
+def table_rows(path, table: str) -> list[tuple]:
+    conn = connect(path)
+    try:
+        return sorted(tuple(r) for r in conn.execute(f"SELECT * FROM {table}"))
+    finally:
+        conn.close()
+
+
+def test_three_runs_a_day_leave_no_duplicate_results_or_frozen_predictions(paths, league) -> None:
+    """The task runs at 08:00, 12:00 and 18:00 (UK 07:00, 11:00, 17:00 in June)."""
+    first = run_daily(paths, FakeSource(league), TODAY, NOW)
+    matches, predictions = table_rows(paths.db, "matches"), table_rows(paths.owner_db,
+                                                                       "predictions")
+    assert first.new_results == 10 and len(predictions) == first.new_lines
+    for hour in (11, 17):
+        later = run_daily(paths, FakeSource(league), TODAY,
+                          datetime(2026, 6, 1, hour, 0, tzinfo=timezone.utc))
+        assert later.new_results == 0 and later.new_lines == 0
+        assert len(table_rows(paths.db, "matches")) == len(matches)
+        assert table_rows(paths.owner_db, "predictions") == predictions   # not a byte changed
+    conn = connect_owner(paths.owner_db)
+    assert get_setting(conn, "daily_last_run") == "2026-06-01T17:00:00Z"
+    assert {r["issued_utc"] for r in frozen(conn)} == {"2026-06-01T07:00:00Z"}
+    conn.close()
+
+
+def test_a_failed_morning_is_made_good_by_a_later_run_the_same_day(paths, league) -> None:
+    offline = FakeSource(league, broken_results=True, fixtures=SourceError("no internet"))
+    morning = run_daily(paths, offline, TODAY, NOW)
+    assert not morning.ok and morning.frozen_matches == 0 and morning.new_results == 0
+    noon = run_daily(paths, FakeSource(league), TODAY,
+                     datetime(2026, 6, 1, 11, 0, tzinfo=timezone.utc))
+    assert noon.ok and noon.new_results == 10 and noon.frozen_matches == 2
+    conn = connect_owner(paths.owner_db)
+    assert {r["issued_utc"] for r in frozen(conn)} == {"2026-06-01T11:00:00Z"}
+    conn.close()
+
+
+def test_every_run_asks_for_a_fresh_fixture_list(paths, league) -> None:
+    source = FakeSource(league)
+    run_daily(paths, source, TODAY, NOW)
+    assert source.fixture_max_age == timedelta(0)     # a new round may appear between runs
 
 
 def test_the_next_day_adds_a_new_issue_and_counts_settled_matches(paths, league) -> None:

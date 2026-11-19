@@ -384,8 +384,10 @@ class FootballDataUK:
             log.warning("stored %s has no readable referees (%s)", FIXTURES_NAME, exc)
             return {}
 
-    def fetch_fixtures(self, competition: str | Iterable[str]) -> pd.DataFrame:
-        """Upcoming matches. The stored file is reused for 6 hours, then downloaded again.
+    def fetch_fixtures(self, competition: str | Iterable[str],
+                       max_age: timedelta = FIXTURES_MAX_AGE) -> pd.DataFrame:
+        """Upcoming matches. The stored file is reused while younger than ``max_age`` (6 hours
+        for the pages; the daily job passes 0 to always ask again), then downloaded again.
 
         If the download fails and an older copy is stored, that copy is used (with a warning).
         """
@@ -393,7 +395,7 @@ class FootballDataUK:
         if record is not None:
             saved = datetime.strptime(record.downloaded_at_utc, "%Y-%m-%dT%H:%M:%SZ").replace(
                 tzinfo=timezone.utc)
-            if self._now() - saved < FIXTURES_MAX_AGE:
+            if self._now() - saved < max_age:
                 stored = self._stored_fixtures(competition)
                 if stored is not None:
                     return stored
