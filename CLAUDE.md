@@ -16,7 +16,8 @@ Personal app that turns free football data into honest match probabilities. Desi
   (all leagues, about 12 minutes; writes `data/count_settings_<code>.json`).
 - Daily job: `uv run fpred daily` (refresh results, freeze the next 7 days, count settled).
   Task Scheduler setup: `scripts/install-daily-task.ps1` (runs it at 08:00, 12:00 and 18:00;
-  re-run the script after changing it).
+  re-run the script after changing it). Each run first waits up to about 19 minutes for
+  football-data.co.uk to answer (`scripts/wait-for-site.ps1`), then runs the job either way.
 - Report card for the one-month test: the Report page (`/report`), built by
   `src/fpred/report_card.py` from frozen predictions and stored results; nothing is saved.
 - Leagues and their page names live in `src/fpred/leagues.py`.
