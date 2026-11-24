@@ -58,13 +58,15 @@ def test_the_task_runs_without_a_window_anyone_could_close() -> None:
     assert action.group(2) == "--headless cmd.exe /c $command"
 
 
-def test_the_longest_wait_leaves_the_job_twenty_minutes() -> None:
+def test_the_longest_wait_leaves_the_job_thirty_minutes() -> None:
+    # The job itself can take about 25 minutes when every download needs all its tries
+    # (13 files, each up to 3 tries of 30 seconds with 10-second pauses; see sources/http.py).
     tries, wait_seconds, timeout = _default("Tries"), _default("WaitSeconds"), _default("TimeoutSec")
     longest = tries * timeout + (tries - 1) * wait_seconds
     limit = re.search(r"-ExecutionTimeLimit \(New-TimeSpan -Minutes (\d+)\)",
                       SCRIPT.read_text(encoding="utf-8"))
     assert limit, "the task has no time limit in minutes"
-    assert longest + 20 * 60 <= int(limit.group(1)) * 60
+    assert longest + 30 * 60 <= int(limit.group(1)) * 60
     assert longest >= 10 * 60                              # long enough for a PC still waking up
 
 

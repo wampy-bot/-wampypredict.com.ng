@@ -18,6 +18,8 @@ Personal app that turns free football data into honest match probabilities. Desi
   Task Scheduler setup: `scripts/install-daily-task.ps1` (runs it at 08:00, 12:00 and 18:00;
   re-run the script after changing it). Each run first waits up to about 19 minutes for
   football-data.co.uk to answer (`scripts/wait-for-site.ps1`), then runs the job either way.
+  Each download is tried up to 3 times, 10 seconds apart (`http_get` in
+  `src/fpred/sources/http.py`); HTTP errors such as 404 are not tried again.
 - Report card for the one-month test: the Report page (`/report`), built by
   `src/fpred/report_card.py` from frozen predictions and stored results; nothing is saved.
 - Leagues and their page names live in `src/fpred/leagues.py`.

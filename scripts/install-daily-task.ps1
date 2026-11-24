@@ -28,7 +28,7 @@ $triggers = @(
     (New-ScheduledTaskTrigger -Daily -At 6:00pm)
 )
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries `
-    -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 45)
+    -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 60)
 Register-ScheduledTask -TaskName "Football predictor daily" -Action $action -Trigger $triggers `
     -Settings $settings -Description "Refresh football results and freeze predictions" -Force | Out-Null
 Write-Host "Done. 'Football predictor daily' will run every day at 08:00, 12:00 and 18:00,"
