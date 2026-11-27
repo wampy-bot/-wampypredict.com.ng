@@ -50,6 +50,7 @@ from fpred.research.cache import ResearchCache
 from fpred.web import extra, leagues
 from fpred.web.flags import flag
 from fpred.web.icon import icon_png, manifest_json
+from fpred.top import day_best
 from fpred.web.leagues import annotate_fixtures, main_pick
 
 log = logging.getLogger(__name__)
@@ -57,6 +58,13 @@ log = logging.getLogger(__name__)
 COOKIE = "fpred_session"
 COOKIE_DAYS = 30
 DAYS_AHEAD = 7
+PAST_DAYS = 2           # day tiles for the last two days, with results and our picks
+WHEN: dict[str, tuple[str, str, str]] = {     # kick-off filter: label, from, before (local time)
+    "early": ("Before 2pm", "00:00", "14:00"),
+    "afternoon": ("2pm to 6pm", "14:00", "18:00"),
+    "evening": ("6pm and later", "18:00", "24:00"),
+}
+_RESULT_KEYS = ("home", "draw", "away")
 MAX_WRONG_PINS = 5
 LOCK_SECONDS = 60
 MAX_TEAM_NAME = 80
@@ -222,40 +230,77 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         rows.sort(key=lambda r: (r["match_date"], r["kickoff_utc"] or "", r["home_team"]))
         return rows, newest
 
-    def select_day(rows: list[dict], wanted: str | None) -> tuple[list[dict], dict, list[dict]]:
-        """The day tabs (today, tomorrow, the weekend days, the whole week), the chosen one,
-        and its fixtures. With no usable choice: today if it has games, else the week."""
-        first = today()
-        days = [("today", "Today", first), ("tomorrow", "Tomorrow", first + timedelta(days=1))]
-        for offset in range(2, DAYS_AHEAD):
-            day = first + timedelta(days=offset)
-            if day.weekday() >= 5:
-                days.append((day.isoformat(), f"{day:%a} {day.day}", day))
-        tabs = []
-        def make(tab_id: str, label: str, day: date) -> dict:
-            games = [r for r in rows if r["match_date"] == day.isoformat()]
-            where = label.lower() if tab_id in ("today", "tomorrow") else (
-                "on " + _day_heading(day.isoformat()))
-            return {"id": tab_id, "label": label, "rows": games, "where": where, "date": day}
+    def past_games(first: date, last: date) -> list[dict]:
+        """Games already played from ``first`` to ``last``: the stored results and the games we
+        froze a prediction for, with our main pick (the likeliest of home, draw and away)
+        marked right or wrong once the result is in."""
+        a, b = first.isoformat(), last.isoformat()
+        found = results(a, b)
+        with owner() as conn:
+            frozen = [r for r in store.frozen(conn, a, b) if r["key"] in _RESULT_KEYS]
+        picks: dict[MatchKey, tuple[str, str, float]] = {}
+        kickoffs: dict[MatchKey, str | None] = {}
+        for r in frozen:
+            key = (r["competition"], r["match_date"], r["home"], r["away"])
+            kickoffs[key] = r["kickoff_utc"]
+            if key not in picks or r["chance"] > picks[key][2]:
+                picks[key] = (r["key"], r["label"], float(r["chance"]))
+        rows = []
+        for key in set(found) | set(picks):
+            competition, match_date, home, away = key
+            if competition not in predictors:
+                continue
+            result, pick = found.get(key), picks.get(key)
+            outcome = None if result is None else (
+                "home" if result.home_goals > result.away_goals
+                else "draw" if result.home_goals == result.away_goals else "away")
+            rows.append({
+                "competition": competition, "match_date": match_date, "home_team": home,
+                "away_team": away, "kickoff_utc": kickoffs.get(key),
+                "time": _local_time(kickoffs.get(key), tz), "started": True, "past": True,
+                "league": LEAGUES.get(competition, competition), "result": result,
+                "outcome": outcome, "fav": False,
+                "our": None if pick is None else {
+                    "label": pick[1], "chance": pick[2],
+                    "hit": None if outcome is None else pick[0] == outcome}})
+        rows.sort(key=lambda r: (r["match_date"], r["kickoff_utc"] or "", r["home_team"]))
+        return rows
 
-        tabs = [make(*day) for day in days]
-        tabs.append({"id": "week", "label": "Week", "rows": rows, "date": None,
-                     "where": f"in the next {DAYS_AHEAD} days"})
-        chosen = next((t for t in tabs if t["id"] == wanted), None)
-        try:
-            asked = date.fromisoformat(wanted or "")
-        except ValueError:
-            asked = None
-        if chosen is None and asked is not None and 0 <= (asked - first).days < DAYS_AHEAD:
-            chosen = next((t for t in tabs if t["date"] == asked), None) or make(
-                asked.isoformat(), f"{asked:%a} {asked.day}", asked)
+    def select_day(rows: list[dict], wanted: str | None,
+                   past: list[dict] | None = None) -> tuple[list[dict], dict, list[dict]]:
+        """The day tiles (with ``past``, two days back first; then today to six days ahead and
+        the whole week), the chosen one and its games. With no usable choice: today if it has
+        games, else the week."""
+        first = today()
+        names = {-1: ("yesterday", "Yesterday"), 0: ("today", "Today"),
+                 1: ("tomorrow", "Tomorrow")}
+        tiles = []
+        for offset in range(-PAST_DAYS if past is not None else 0, DAYS_AHEAD):
+            day = first + timedelta(days=offset)
+            tile_id, label = names.get(offset, (day.isoformat(), f"{day:%a}"))
+            source = past if offset < 0 and past is not None else rows
+            games = [r for r in source if r["match_date"] == day.isoformat()]
+            where = label.lower() if offset in names else "on " + _day_heading(day.isoformat())
+            tiles.append({"id": tile_id, "label": label, "num": str(day.day), "rows": games,
+                          "full": label if offset in names else f"{day:%a} {day.day}",
+                          "where": where, "date": day, "past": offset < 0})
+        tiles.append({"id": "week", "label": "All", "num": "Week", "full": "Week", "rows": rows,
+                      "date": None, "where": f"in the next {DAYS_AHEAD} days", "past": False})
+        chosen = next((t for t in tiles if t["id"] == wanted), None)
         if chosen is None:
-            chosen = tabs[0] if tabs[0]["rows"] else tabs[-1]
-        chosen["open"] = sum(1 for r in chosen["rows"] if not r["started"])
-        for tab in tabs:
-            tab["open"] = sum(1 for r in tab["rows"] if not r["started"])
-            tab["on"] = tab is chosen
-        return tabs, chosen, chosen["rows"]
+            try:
+                asked = date.fromisoformat(wanted or "")
+            except ValueError:
+                asked = None
+            chosen = next((t for t in tiles if asked is not None and t["date"] == asked), None)
+        if chosen is None:
+            today_tile = next(t for t in tiles if t["id"] == "today")
+            chosen = today_tile if today_tile["rows"] else tiles[-1]
+        for tile in tiles:
+            tile["open"] = len(tile["rows"]) if tile["past"] else sum(
+                1 for r in tile["rows"] if not r["started"])
+            tile["on"] = tile is chosen
+        return tiles, chosen, chosen["rows"]
 
     def find_fixture(rows: list[dict], competition: str, home: str, away: str,
                      match_date: str) -> dict | None:
@@ -301,7 +346,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         if clock() < throttle["locked_until"]:
             return page("login.html", 429,
                         error="Too many wrong tries. Wait a minute, then try again.")
-        given = (await form_of(request)).get("pin", "")
+        given = (await form_of(request)).get("pin", "").strip()  # phone keyboards add spaces
         if not hmac.compare_digest(given.encode(), pin.encode()):
             throttle["wrong"] += 1
             if throttle["wrong"] >= MAX_WRONG_PINS:
@@ -326,23 +371,32 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         except SourceError as exc:
             log.warning("no fixtures: %s", exc)
             return message(200, "Games", _NO_FIXTURES)
-        tabs, tab, rows = select_day(all_rows, request.query_params.get("day"))
+        first = today()
+        past = past_games(first - timedelta(days=PAST_DAYS), first - timedelta(days=1))
+        tiles, tab, rows = select_day(all_rows, request.query_params.get("day"), past)
         view = "time" if request.query_params.get("view") == "time" else "league"
-        annotate_fixtures(research.get(today()) if research is not None else None,
-                                  predictors, rows, today())
-        strip = None
-        if tab["date"] is not None:
-            day, first = tab["date"], today()
-            strip = {"label": "Today" if day == first else "Tomorrow"
-                     if (day - first).days == 1 else f"{day:%a} {day.day} {day:%b}",
-                     "prev": (day - timedelta(days=1)).isoformat() if day > first else None,
-                     "next": (day + timedelta(days=1)).isoformat()
-                     if (day - first).days < DAYS_AHEAD - 1 else None}
+        q = " ".join(request.query_params.get("q", "").split())[:MAX_TEAM_NAME]
+        when = request.query_params.get("when", "")
+        when = when if when in WHEN else ""
+        if q:
+            needle = q.casefold()
+            rows = [r for r in all_rows if needle in
+                    f"{r['home_team']} {r['away_team']} {r['league']}".casefold()]
+            tab = {"id": "week", "where": f"in the next {DAYS_AHEAD} days", "past": False}
+            for tile in tiles:
+                tile["on"] = False
+        if when:
+            start, stop = WHEN[when][1:]
+            rows = [r for r in rows if r["time"] and start <= r["time"] < stop]
+        predicted = annotate_fixtures(research.get(today()) if research is not None else None,
+                                      predictors, [r for r in rows if not r.get("past")],
+                                      today())
         with owner() as conn:
             starred = store.favourites(conn)
         for r in rows:
-            r["fav"] = r["home_team"] in starred or r["away_team"] in starred
-        leagues = []
+            r["fav"] = not r.get("past") and (r["home_team"] in starred
+                                              or r["away_team"] in starred)
+        shown_leagues = []
         for code in [c for c in LEAGUES if c in predictors] + [c for c in predictors
                                                                if c not in LEAGUES]:
             days: dict[str, list[dict]] = {}
@@ -350,12 +404,23 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                 if r["competition"] == code:
                     days.setdefault(_day_heading(r["match_date"]), []).append(r)
             if days:
-                leagues.append({"code": code, "name": LEAGUES.get(code, code), "days": days})
-        return page("index.html", leagues=leagues, favourites=[r for r in rows if r["fav"]],
+                shown_leagues.append({"code": code, "name": LEAGUES.get(code, code),
+                                      "days": days, "page": code in LEAGUES,
+                                      "count": sum(len(m) for m in days.values())})
+        checked = [r for r in rows if r.get("our") and r["our"]["hit"] is not None]
+        link = leagues.link_maker("/", {"day": "" if q else tab["id"],
+                                        "view": "time" if view == "time" else "", "q": q,
+                                        "when": when})
+        return page("index.html", leagues=shown_leagues,
+                    favourites=[r for r in rows if r["fav"]],
                     day_heading=_day_heading, newest=_day_heading(newest) if newest else None,
-                    tabs=tabs, tab=tab, any_games=bool(all_rows),
-                    started=sum(1 for r in rows if r["started"]), view=view, strip=strip,
-                    by_time=rows, vq="&view=time" if view == "time" else "")
+                    tiles=tiles, tab=tab, any_games=bool(all_rows) or bool(past),
+                    shown=len(rows) if tab["past"] else sum(1 for r in rows if not r["started"]),
+                    started=0 if tab["past"] else sum(1 for r in rows if r["started"]),
+                    view=view, by_time=rows, q=q, when=when, WHEN=WHEN, link=link,
+                    results_in=sum(1 for r in rows if r.get("result") is not None),
+                    hits=sum(1 for r in checked if r["our"]["hit"]), checked=len(checked),
+                    best=[] if tab["past"] else day_best(predicted), match_path=_match_path)
 
     @app.post("/favourite")
     async def favourite(request: Request) -> Response:

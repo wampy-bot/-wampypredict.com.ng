@@ -36,7 +36,8 @@ def test_each_referee_gets_games_cards_fouls_and_home_wins_per_game() -> None:
     assert smith.home_wins == pytest.approx(1 / 3)
     assert table[("England", "K Jones")].games == 2
     assert table[("Scotland", "M Smith")].games == 1           # never mixed with England's
-    assert REFEREE_LEAGUES == ("E0", "E1", "SC0")
+    assert REFEREE_LEAGUES == ("E0", "E1", "SC0",                # files that name the referee
+                               "E2", "E3", "EC", "SC1", "SC2", "SC3")
 
 
 def test_the_table_can_be_cut_to_a_league_and_seasons_and_is_busiest_first() -> None:

@@ -43,3 +43,14 @@ def test_only_ten_are_kept_and_the_markets_are_named() -> None:
     assert len(picks) == 10 and picks[0].home == "T14"
     assert set(TOP_MARKETS) == {"result", "goals", "btts"}
     assert top_picks([], "goals").picks == ()
+
+
+def test_the_days_best_takes_one_tested_pick_per_match_across_the_markets() -> None:
+    from fpred.top import day_best
+    best = day_best(GAMES)
+    # A's best tested line over all three markets is over 2.5 (70%); C's is under 2.5 (60%).
+    # B is above the cap in every market it has, D is not tested.
+    assert [(p.home, p.key, p.chance) for p in best] == [("A", "over_2.5", 0.7),
+                                                          ("C", "under_2.5", 0.6)]
+    assert [p.home for p in day_best(GAMES, n=1)] == ["A"]
+    assert day_best([]) == []

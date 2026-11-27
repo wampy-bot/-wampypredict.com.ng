@@ -17,5 +17,14 @@ def test_every_league_has_its_own_drawn_flag_and_nothing_is_fetched() -> None:
 
 
 def test_the_four_added_leagues_come_after_the_first_eight() -> None:
-    assert list(LEAGUES)[8:] == ["B1", "T1", "G1", "SC0"]
+    assert list(LEAGUES)[8:12] == ["B1", "T1", "G1", "SC0"]
     assert LEAGUES["SC0"] == "Scotland: Premiership" and LEAGUES["T1"] == "Turkey: Super Lig"
+
+
+def test_the_lower_divisions_come_last_with_their_countrys_flag() -> None:
+    assert list(LEAGUES)[12:] == ["E2", "E3", "EC", "D2", "I2", "SP2", "F2",
+                                  "SC1", "SC2", "SC3"]
+    for lower, top in (("E2", "E0"), ("E3", "E0"), ("EC", "E0"), ("D2", "D1"), ("I2", "I1"),
+                       ("SP2", "SP1"), ("F2", "F1"), ("SC1", "SC0"), ("SC2", "SC0"),
+                       ("SC3", "SC0")):
+        assert str(flag(lower)) == str(flag(top)), lower

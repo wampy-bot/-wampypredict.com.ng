@@ -104,6 +104,19 @@ def test_right_pin_opens_the_pages() -> None:
     assert client.get("/").status_code == 200
 
 
+def test_the_pin_box_shows_the_digits_and_the_phone_does_not_fill_in_an_old_one() -> None:
+    box = re.search(r'<input id="pin"[^>]*>', client_for().get("/login").text).group(0)
+    assert 'type="password"' not in box and 'autocomplete="off"' in box
+    assert 'inputmode="numeric"' in box
+
+
+def test_spaces_a_phone_keyboard_adds_around_the_pin_are_ignored() -> None:
+    client = client_for()
+    response = client.post("/login", data={"pin": " 4821 "})
+    assert response.status_code == 303 and response.headers["location"] == "/"
+    assert client.post("/login", data={"pin": "48 21"}).status_code == 401
+
+
 def test_a_made_up_cookie_is_rejected() -> None:
     client = client_for()
     client.cookies.set("fpred_session", "9999999999.deadbeef")
@@ -144,9 +157,11 @@ def test_fixtures_page_shows_the_next_seven_days_grouped_by_date() -> None:
 
 def test_fixtures_page_groups_matches_by_league_in_the_app_order() -> None:
     html = logged_in().get("/?day=week").text
-    assert (html.index('id="E0">England: Premier League') < html.index("T19 v T00")
-            < html.index('id="SP1">Spain: La Liga') < html.index("Sevilla v Betis")
-            < html.index('id="E1">England: Championship') < html.index("Leeds v Hull"))
+    heading = lambda code, name: re.search(  # noqa: E731
+        rf'id="{code}">(?:(?!</h2>).)*?{name}', html, re.S).start()
+    assert (heading("E0", "England: Premier League") < html.index("T19 v T00")
+            < heading("SP1", "Spain: La Liga") < html.index("Sevilla v Betis")
+            < heading("E1", "England: Championship") < html.index("Leeds v Hull"))
     assert 'href="/match/SP1/Sevilla/Betis/2026-06-02"' in html
     assert "Nowhere" not in html
 

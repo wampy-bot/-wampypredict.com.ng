@@ -1,9 +1,9 @@
 """Referee numbers (spec 10.7, step 8a part 4).
 
-Only the Premier League (E0), Championship (E1) and Scottish Premiership (SC0) files name the
-referee, so only those matches count. Referees are kept apart by country, so an English and a
-Scottish referee with the same initial and surname are never mixed. Cards and fouls are both
-teams together, per game.
+Only the English (E0 to E3, EC) and Scottish (SC0 to SC3) files name the referee, so only those
+matches count; the German, Italian, Spanish and French second divisions do not. Referees are kept
+apart by country, so an English and a Scottish referee with the same initial and surname are
+never mixed. Cards and fouls are both teams together, per game.
 """
 
 from __future__ import annotations
@@ -13,7 +13,11 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-REFEREE_COUNTRY: dict[str, str] = {"E0": "England", "E1": "England", "SC0": "Scotland"}
+REFEREE_COUNTRY: dict[str, str] = {
+    "E0": "England", "E1": "England", "SC0": "Scotland",
+    "E2": "England", "E3": "England", "EC": "England",
+    "SC1": "Scotland", "SC2": "Scotland", "SC3": "Scotland",
+}
 REFEREE_LEAGUES: tuple[str, ...] = tuple(REFEREE_COUNTRY)
 
 

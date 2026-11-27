@@ -60,11 +60,22 @@ def test_parse_can_keep_several_divisions() -> None:
     assert df.iloc[2].home_team == "Bayern Munich"
 
 
-def test_the_source_covers_the_twelve_leagues() -> None:
+def test_the_source_covers_all_22_leagues_of_the_site() -> None:
     assert FootballDataUK.capabilities.competitions == (
-        "E0", "SP1", "I1", "D1", "F1", "N1", "P1", "E1", "B1", "T1", "G1", "SC0")
+        "E0", "SP1", "I1", "D1", "F1", "N1", "P1", "E1", "B1", "T1", "G1", "SC0",
+        "E2", "E3", "EC", "D2", "I2", "SP2", "F2", "SC1", "SC2", "SC3")
     assert tuple(LEAGUES) == FootballDataUK.capabilities.competitions
     assert LEAGUES["SP1"] == "Spain: La Liga"
+    assert LEAGUES["EC"] == "England: National League" and LEAGUES["I2"] == "Italy: Serie B"
+
+
+def test_the_lower_divisions_in_the_fixture_list_are_kept() -> None:
+    text = ("Div,Date,Time,HomeTeam,AwayTeam\n"
+            "E1,25/11/2026,19:45,Bolton,West Brom\n"
+            "EC,25/11/2026,19:45,Yeovil,Altrincham\n"
+            "I2,25/11/2026,19:30,Bari,Palermo\n")
+    df = parse_fixtures_csv(text.encode(), tuple(LEAGUES))
+    assert list(df["competition"]) == ["E1", "EC", "I2"]
 
 
 def test_parse_with_no_matches_for_the_division_gives_an_empty_table() -> None:

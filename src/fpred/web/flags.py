@@ -11,6 +11,8 @@ COUNTRY: dict[str, str] = {
     "E0": "England", "E1": "England", "SP1": "Spain", "I1": "Italy", "D1": "Germany",
     "F1": "France", "N1": "Netherlands", "P1": "Portugal", "B1": "Belgium", "T1": "Turkey",
     "G1": "Greece", "SC0": "Scotland",
+    "E2": "England", "E3": "England", "EC": "England", "D2": "Germany", "I2": "Italy",
+    "SP2": "Spain", "F2": "France", "SC1": "Scotland", "SC2": "Scotland", "SC3": "Scotland",
 }
 
 _GREECE_STRIPES = "".join(

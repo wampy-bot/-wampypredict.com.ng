@@ -18,4 +18,15 @@ LEAGUES: dict[str, str] = {
     "T1": "Turkey: Super Lig",
     "G1": "Greece: Super League",
     "SC0": "Scotland: Premiership",
+    # The lower divisions the site also covers (added 2026-11-25 so more games show each day).
+    "E2": "England: League One",
+    "E3": "England: League Two",
+    "EC": "England: National League",
+    "D2": "Germany: 2. Bundesliga",
+    "I2": "Italy: Serie B",
+    "SP2": "Spain: Segunda Division",
+    "F2": "France: Ligue 2",
+    "SC1": "Scotland: Championship",
+    "SC2": "Scotland: League One",
+    "SC3": "Scotland: League Two",
 }

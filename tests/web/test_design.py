@@ -55,13 +55,14 @@ def test_the_games_page_opens_on_today_with_a_big_count() -> None:
     hero = html[html.index('<section class="hero"'):]
     hero = hero[:hero.index("</section>")]
     assert '<span class="n">1</span>' in hero and "game open today" in hero
-    tabs = html[html.index('<nav class="tabs"'):]
+    tabs = html[html.index('<nav class="days"'):]
     tabs = tabs[:tabs.index("</nav>")]
-    assert re.findall(r'href="/\?day=([^"]+)"', tabs) == [
-        "today", "tomorrow", "2026-06-06", "2026-06-07", "week"]
-    for text in ("Today", "Tomorrow", "Sat 6", "Sun 7", "Week"):
+    assert re.findall(r'href="/\?day=([^"]+)"', tabs)[2:] == [
+        "today", "tomorrow", "2026-06-03", "2026-06-04", "2026-06-05", "2026-06-06",
+        "2026-06-07", "week"]
+    for text in ("Today", "Tomorrow", "Sat", "Sun", "Week"):
         assert text in tabs
-    assert re.search(r'class="on" aria-current="page">Today', tabs)
+    assert re.search(r'class="on" aria-current="page".*?Today', tabs, re.S)
 
 
 def test_a_day_tab_shows_that_day_and_its_count() -> None:

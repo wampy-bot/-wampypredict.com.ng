@@ -62,3 +62,20 @@ def top_picks(games: Iterable[tuple[dict, MatchPrediction]], market: str,
                              fixture["away_team"], best.key, best.label, best.chance))
     picks.sort(key=lambda p: (-p.chance, p.match_date, p.home))
     return TopList(tuple(picks[:n]), untested, too_short)
+
+
+DAY_BEST_N = 3
+
+
+def day_best(games: Iterable[tuple[dict, MatchPrediction]], n: int = DAY_BEST_N,
+             cap: float = TOO_SHORT) -> list[TopPick]:
+    """The front page's strongest picks: each match's likeliest tested line over the Top 10
+    markets (one per match, none above the cap), highest chance first."""
+    games = list(games)
+    best: dict[tuple[str, str, str], TopPick] = {}
+    for market in TOP_MARKETS:
+        for pick in top_picks(games, market, n=len(games), cap=cap).picks:
+            match = (pick.competition, pick.home, pick.match_date)
+            if match not in best or pick.chance > best[match].chance:
+                best[match] = pick
+    return sorted(best.values(), key=lambda p: (-p.chance, p.match_date, p.home))[:n]

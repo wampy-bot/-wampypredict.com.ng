@@ -8,12 +8,14 @@ Personal app that turns free football data into honest match probabilities. Desi
 - All tests: `uv run pytest` (about 15 minutes; internet tests are skipped)
 - One test file: `uv run pytest tests/models/test_goals.py -q`
 - Internet tests: `uv run pytest -m network`
-- Load data: `uv run fpred load-history --seasons 10` (all eight leagues; `--competition E0` for
-  one), then `uv run fpred status`
+- Load data: `uv run fpred load-history --seasons 10` (all 22 leagues of football-data.co.uk's
+  main set, top and lower divisions; `--competition E0` for one), then `uv run fpred status`.
+  A new league also needs `uv run fpred tune --competition X` and `uv run fpred tune-counts
+  --competition X`; until then every market on it says "not reliable yet".
 - Check the model: `uv run fpred replay`; tune it: `uv run fpred tune` (one league, default E0;
   `--competition all` tunes every league and takes a long time)
 - Test the count markets (corners, cards, shots, saves, fouls, reds): `uv run fpred tune-counts`
-  (all leagues, about 12 minutes; writes `data/count_settings_<code>.json`).
+  (all leagues, about 25 minutes; writes `data/count_settings_<code>.json`).
 - Daily job: `uv run fpred daily` (refresh results, freeze the next 7 days, count settled).
   Task Scheduler setup: `scripts/install-daily-task.ps1` (runs it at 08:00, 12:00 and 18:00;
   re-run the script after changing it). Each run first waits up to about 19 minutes for
@@ -30,7 +32,8 @@ Personal app that turns free football data into honest match probabilities. Desi
   10.7). Their tables go through `ResearchCache` (worked out once per day and database update);
   keep new tables on it so the pages stay fast.
 - Phone pages: `uv run fpred serve` (prints the address for the phone; `--port 8010` if 8000 is taken).
-  PIN and cookie secret: `FPRED_PIN` and `FPRED_SECRET` in `.env`; without a PIN it makes one per run.
+  PIN and cookie secret: `FPRED_PIN` and `FPRED_SECRET` in `.env`. The owner wants one fixed
+  PIN that never changes: without `FPRED_PIN` the app refuses to start (it never makes one up).
 
 ## Rules that keep the numbers honest
 - Point-in-time: a prediction may only use data from before kickoff. Training is strictly before the

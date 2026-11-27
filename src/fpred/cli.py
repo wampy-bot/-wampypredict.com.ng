@@ -124,8 +124,9 @@ def _serve(paths: Paths, fetcher: Fetcher, server: Server, port: int,
     pin = env.get("FPRED_PIN", "").strip()
     secret = env.get("FPRED_SECRET", "").strip()
     if not pin:
-        pin = f"{secrets.randbelow(10**6):06d}"
-        print(f"No FPRED_PIN in the env file, so here is a PIN for this run: {pin}")
+        print(f"No FPRED_PIN in {paths.env_file}. The app uses one fixed PIN: add a line "
+              "such as FPRED_PIN=123456 to the .env file, then start it again.")
+        return 1
     if not secret:
         secret = secrets.token_hex(32)
         print("No FPRED_SECRET in the env file: phones need the PIN again after each restart.")

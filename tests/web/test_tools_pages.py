@@ -51,6 +51,13 @@ def test_quick_slip_form_offers_days_games_leagues_markets_and_styles(tmp_path) 
     assert "Whole slip" not in html                         # nothing built until asked
 
 
+def test_quick_slip_says_why_only_some_leagues_are_listed(tmp_path) -> None:
+    html = logged_in(owner_db=tmp_path / "owner.db").get("/quick").text
+    leagues = html[html.index("<label>Leagues</label>"):html.index("<label>Markets</label>")]
+    assert "Only leagues with games in the next 7 days are listed" in leagues
+    assert "Thursday or Friday" in leagues
+
+
 def test_quick_slip_builds_the_most_confident_slip_with_its_real_chance(tmp_path) -> None:
     client = logged_in(owner_db=tmp_path / "owner.db", predictor=TwoCards(verdict=BEATS))
     html = client.get("/quick?go=1&day=2026-06-06&games=2&league=E0&market=Match+result"

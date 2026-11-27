@@ -81,22 +81,33 @@ class MainPick(NamedTuple):
     label: str
     chance: float
     key: str            # "home", "draw" or "away"
+    verdict: str = ""
 
     @property
     def side(self) -> str:
         return {"home": "Home", "draw": "Draw", "away": "Away"}[self.key]
 
 
+def _result_lines(prediction: MatchPrediction | None) -> list:
+    if prediction is None:
+        return []
+    return [line for card in prediction.cards if card.title == "Match result"
+            for line in card.lines if line.key in _RESULT_KEYS]
+
+
 def main_pick(prediction: MatchPrediction | None) -> MainPick | None:
     """The likeliest of home win, draw and away win."""
-    if prediction is None:
-        return None
-    lines = [line for card in prediction.cards if card.title == "Match result"
-             for line in card.lines if line.key in _RESULT_KEYS]
+    lines = _result_lines(prediction)
     if not lines:
         return None
     best = max(lines, key=lambda line: line.chance)
-    return MainPick(best.label, best.chance, best.key)
+    return MainPick(best.label, best.chance, best.key, best.verdict)
+
+
+def result_chances(prediction: MatchPrediction | None) -> dict[str, float] | None:
+    """Home win, draw and away win chances, for the bar on each game; None if any is missing."""
+    chances = {line.key: line.chance for line in _result_lines(prediction)}
+    return chances if set(chances) == set(_RESULT_KEYS) else None
 
 
 def cached_prediction(found: Research | None, predictors, code: str, home: str, away: str,
@@ -111,17 +122,24 @@ def cached_prediction(found: Research | None, predictors, code: str, home: str, 
 
 
 def annotate_fixtures(found: Research | None, predictors, rows: list[dict],
-                      today: date) -> None:
-    """Add each fixture's form boxes (this season, newest first) and our main pick."""
+                      today: date) -> list[tuple[dict, MatchPrediction]]:
+    """Add each fixture's form boxes (this season, newest first), our main pick and the
+    home, draw and away chances. Returns the games still to start that have a prediction."""
     forms: dict[str, dict[str, tuple[str, ...]]] = {}
+    predicted = []
     for r in rows:
         code = r["competition"]
         if found is not None and code not in forms:
             forms[code] = {line.team: line.form for line in found.table(code)}
         r["home_form"] = forms.get(code, {}).get(r["home_team"], ())
         r["away_form"] = forms.get(code, {}).get(r["away_team"], ())
-        r["pick"] = None if r["started"] else main_pick(
-            cached_prediction(found, predictors, code, r["home_team"], r["away_team"], today))
+        prediction = None if r["started"] else cached_prediction(
+            found, predictors, code, r["home_team"], r["away_team"], today)
+        r["pick"] = main_pick(prediction)
+        r["chances"] = result_chances(prediction)
+        if prediction is not None:
+            predicted.append((r, prediction))
+    return predicted
 
 
 def link_maker(base: str, current: dict[str, str]):

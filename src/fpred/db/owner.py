@@ -170,8 +170,10 @@ def freeze(conn: sqlite3.Connection, competition: str, match_date: str, kickoff_
     return conn.total_changes - before
 
 
-def frozen(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    """For each match, every line of its last issue made before kickoff.
+def frozen(conn: sqlite3.Connection, first: str = "0000-00-00",
+           last: str = "9999-99-99") -> list[sqlite3.Row]:
+    """For each match (with a match date from ``first`` to ``last``, ISO, inclusive), every line
+    of its last issue made before kickoff.
 
     "Before kickoff" = issued no later than the match day and, where the kickoff time is known,
     before that time. An issue made on the match day uses only matches from earlier days.
@@ -181,9 +183,10 @@ def frozen(conn: sqlite3.Connection) -> list[sqlite3.Row]:
         "  SELECT competition, match_date, home, away, MAX(issued_on) AS issued_on "
         "  FROM predictions WHERE issued_on <= match_date "
         "  AND (kickoff_utc IS NULL OR issued_utc < kickoff_utc) "
+        "  AND match_date >= ? AND match_date <= ? "
         "  GROUP BY competition, match_date, home, away) last "
         "USING (competition, match_date, home, away, issued_on) "
-        "ORDER BY p.match_date, p.competition, p.home, p.rowid").fetchall()
+        "ORDER BY p.match_date, p.competition, p.home, p.rowid", (first, last)).fetchall()
 
 
 def record_odds(conn: sqlite3.Connection, competition: str, match_date: str, home: str,

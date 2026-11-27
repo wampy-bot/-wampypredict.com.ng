@@ -72,7 +72,7 @@
   <label for="day">Day</label>
   <select id="day" name="day">
     {% for t in choice.tabs %}
-    <option value="{{ t.id }}"{% if t.on %} selected{% endif %}>{{ t.label }} ({{ t.open }} open)</option>
+    <option value="{{ t.id }}"{% if t.on %} selected{% endif %}>{{ t.full }} ({{ t.open }} open)</option>
     {% endfor %}
   </select>
   <label for="games">Number of games</label>
@@ -95,6 +95,8 @@
     <span class="sub">No games in the next 7 days.</span>
     {% endfor %}
   </div>
+  <p class="sub">Only leagues with games in the next 7 days are listed. The fixture list gets
+    each weekend's games by about Thursday or Friday, so more leagues show up then.</p>
   <label>Markets</label>
   <div class="picks">
     {% for market in all_markets %}

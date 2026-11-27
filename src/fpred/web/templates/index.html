@@ -1,71 +1,133 @@
 {% extends "base.html" %}
 {% macro boxes(form) %}<span class="mini">{% for x in form %}<span class="fbox sm {{ x|lower }}">{{ x }}</span>{% endfor %}</span>{% endmacro %}
 {% macro fixture(m, with_league=false, with_day=true) %}
-<a class="card fixture{% if m.started %} off{% endif %}" href="/match/{{ m.competition|urlencode }}/{{ m.home_team|urlencode }}/{{ m.away_team|urlencode }}/{{ m.match_date }}">
-  <span class="time">{{ m.time or "–" }}</span>
-  <span class="teams">{% if m.fav %}★ {% endif %}{{ m.home_team }} v {{ m.away_team }}
-    {% if with_league %}<span class="league">{{ flag(m.competition) }} {{ m.league }}{% if with_day %} · {{ day_heading(m.match_date) }}{% endif %}</span>{% endif %}
-    {% if m.home_form or m.away_form %}<span class="forms">{{ boxes(m.home_form) }}<span class="vs">form</span>{{ boxes(m.away_form) }}</span>{% endif %}
-    {% if m.started %}<span class="league">Started</span>{% endif %}</span>
-  {% if m.pick %}<span class="badge pick" title="Our pick: {{ m.pick.label }}">{{ m.pick.side }} {{ m.pick.chance|percent }}</span>{% endif %}
-  <span class="go" aria-hidden="true">›</span>
+{%- set c = m.chances -%}
+<a class="card fixture game{% if m.started %} off{% endif %}" href="/match/{{ m.competition|urlencode }}/{{ m.home_team|urlencode }}/{{ m.away_team|urlencode }}/{{ m.match_date }}"
+   aria-label="{{ m.home_team }} v {{ m.away_team }}{% if m.time %}, {{ m.time }}{% endif %}{% if m.started %}, started{% endif %}{% if c %}. Home win {{ c.home|percent }}, draw {{ c.draw|percent }}, away win {{ c.away|percent }}{% endif %}{% if m.pick %}. Our pick: {{ m.pick.label }}{% endif %}">
+  <span class="top">
+    <span class="time">{{ m.time or "–" }}</span>
+    <span class="where">{% if with_league %}{{ flag(m.competition) }} {{ m.league }}{% if with_day %}, {{ day_heading(m.match_date) }}{% endif %}{% endif %}{% if m.started %}{% if with_league %}. {% endif %}Started{% endif %}</span>
+    {% if m.fav %}<span class="star" title="Favourite">★</span>{% endif %}
+    <span class="go" aria-hidden="true">›</span>
+  </span>
+  <span class="side h{% if m.pick and m.pick.key == 'home' %} picked{% endif %}">
+    <span class="nm">{{ m.home_team }}</span>{{ boxes(m.home_form) }}{% if c %}<span class="pc">{{ c.home|percent }}</span>{% endif %}
+  </span>
+  <span class="side a{% if m.pick and m.pick.key == 'away' %} picked{% endif %}">
+    <span class="nm">{{ m.away_team }}</span>{{ boxes(m.away_form) }}{% if c %}<span class="pc">{{ c.away|percent }}</span>{% endif %}
+  </span>
+  {% if c %}
+  <span class="bar3" aria-hidden="true"><i class="h" style="width: {{ '%.1f'|format(c.home * 100) }}%"></i><i class="d" style="width: {{ '%.1f'|format(c.draw * 100) }}%"></i><i class="a" style="width: {{ '%.1f'|format(c.away * 100) }}%"></i></span>
+  {% endif %}
+  {% if m.pick or c %}
+  <span class="foot">
+    {% if m.pick %}<span class="badge pick" title="Our pick: {{ m.pick.label }}"><span class="k">Pick</span> {{ m.pick.side }} {{ m.pick.chance|percent }}</span>{% endif %}
+    {% if c %}<span class="dr{% if m.pick and m.pick.key == 'draw' %} picked{% endif %}">Draw {{ c.draw|percent }}</span>{% endif %}
+    {% if m.pick and m.pick.verdict != BEATS %}<span class="untested">not reliable yet</span>{% endif %}
+  </span>
+  {% endif %}
 </a>
 {% endmacro %}
+{% macro played(m, with_league=false) %}
+{%- set r = m.result -%}
+<div class="card fixture game past">
+  <div class="top">
+    <span class="time">{{ m.time or "–" }}</span>
+    <span class="where">{% if with_league %}{{ flag(m.competition) }} {{ m.league }}. {% endif %}{% if r %}Full time{% else %}Result not in yet{% endif %}</span>
+  </div>
+  <div class="side h{% if m.outcome == 'home' %} won{% elif m.outcome == 'away' %} lost{% endif %}">
+    <span class="nm">{{ m.home_team }}</span>{% if r %}<span class="sc">{{ r.home_goals }}</span>{% endif %}
+  </div>
+  <div class="side a{% if m.outcome == 'away' %} won{% elif m.outcome == 'home' %} lost{% endif %}">
+    <span class="nm">{{ m.away_team }}</span>{% if r %}<span class="sc">{{ r.away_goals }}</span>{% endif %}
+  </div>
+  <div class="foot">
+    {% if m.our %}<span class="badge pick"><span class="k">Our pick</span> {{ m.our.label }} {{ m.our.chance|percent }}</span>
+    {% if m.our.hit == true %}<span class="hit">✓ right</span>{% elif m.our.hit == false %}<span class="miss">✗ wrong</span>{% endif %}
+    {% else %}<span>No pick of ours was frozen before kickoff.</span>{% endif %}
+  </div>
+</div>
+{% endmacro %}
+{% macro game(m, with_league=false, with_day=true) %}{% if m.past %}{{ played(m, with_league) }}{% else %}{{ fixture(m, with_league, with_day) }}{% endif %}{% endmacro %}
 {% block body %}
 <section class="hero">
-  <span class="n">{{ tab.open }}</span>
-  <div>
-    <div class="t">{{ "game" if tab.open == 1 else "games" }} open {{ tab.where }}</div>
-    <div class="s">{% if started %}{{ started }} already started. {% endif %}Tap a game for its chances.</div>
+  <div class="count">
+    <span class="n">{{ shown }}</span>
+    <div>
+      <div class="t">{% if q %}{{ "game matches" if shown == 1 else "games match" }} “{{ q }}”{% elif tab.past %}{{ "game" if shown == 1 else "games" }} played {{ tab.where }}{% else %}{{ "game" if shown == 1 else "games" }} open {{ tab.where }}{% endif %}</div>
+      <div class="s">{% if tab.past %}{% if results_in %}{% if checked %}Our pick was right in {{ hits }} of {{ checked }}.{% else %}None of these results had a pick of ours to check.{% endif %}{% else %}Results arrive with the daily update.{% endif %}{% else %}{% if started %}{{ started }} already started. {% endif %}Tap a game for its chances.{% endif %}</div>
+    </div>
   </div>
+  {% if best %}
+  <div class="best">
+    <p class="bt">Strongest tested picks</p>
+    <div class="tickets">
+      {% for t in best %}
+      <a class="ticket" href="{{ match_path(t.competition, t.home, t.away, t.match_date) }}">
+        <span class="tl">{{ t.label }}</span>
+        <span class="tc">{{ t.chance|percent }}</span>
+        <span class="tm">{% if t.time %}{{ t.time }}, {% endif %}{{ t.home }} v {{ t.away }}</span>
+      </a>
+      {% endfor %}
+    </div>
+    <p class="bn">The highest chances in markets that beat guessing in testing. They still lose often.</p>
+  </div>
+  {% endif %}
 </section>
-{% if strip %}
-<nav class="daystrip" aria-label="Day">
-  {% if strip.prev %}<a class="arrow" href="/?day={{ strip.prev }}{{ vq }}" aria-label="Previous day">←</a>{% else %}<span class="arrow off" aria-hidden="true">←</span>{% endif %}
-  <span class="day">{{ strip.label }}</span>
-  {% if strip.next %}<a class="arrow" href="/?day={{ strip.next }}{{ vq }}" aria-label="Next day">→</a>{% else %}<span class="arrow off" aria-hidden="true">→</span>{% endif %}
-</nav>
-{% endif %}
-<nav class="tabs" aria-label="Days">
-  {% for t in tabs %}
-  <a href="/?day={{ t.id }}{{ vq }}"{% if t.on %} class="on" aria-current="page"{% endif %}>{{ t.label }}<span class="c">{{ t.open }}</span></a>
+<nav class="days" aria-label="Days">
+  {% for t in tiles %}
+  {%- set cls = (("past " if t.past else "") ~ ("on" if t.on else ""))|trim -%}
+  <a href="{{ link(day=t.id, q='') }}"{% if cls %} class="{{ cls }}"{% endif %}{% if t.on %} aria-current="page"{% endif %}><span class="dl">{{ t.label }}</span><span class="dn">{{ t.num }}</span><span class="c">{{ t.open }}</span></a>
   {% endfor %}
 </nav>
-<nav class="chips" aria-label="Order">
-  <a href="/?day={{ tab.id }}"{% if view == "league" %} class="on" aria-current="page"{% endif %}>By league</a>
-  <a href="/?day={{ tab.id }}&amp;view=time"{% if view == "time" %} class="on" aria-current="page"{% endif %}>By time</a>
-</nav>
+<form class="search" action="/" method="get" role="search">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search a team or league" aria-label="Search a team or league">
+  {% if view == "time" %}<input type="hidden" name="view" value="time">{% endif %}
+  {% if when %}<input type="hidden" name="when" value="{{ when }}">{% endif %}
+  <button type="submit" aria-label="Search">{{ icon("search") }}</button>
+</form>
+<div class="filterrow">
+  <nav class="chips" aria-label="Order">
+    <a href="{{ link(view='') }}"{% if view == "league" %} class="on" aria-current="page"{% endif %}>By league</a>
+    <a href="{{ link(view='time') }}"{% if view == "time" %} class="on" aria-current="page"{% endif %}>By time</a>
+  </nav>
+  <span class="sep" aria-hidden="true"></span>
+  <nav class="chips" aria-label="Kick-off time">
+    <a href="{{ link(when='') }}"{% if not when %} class="on" aria-current="page"{% endif %}>Any time</a>
+    {% for id, item in WHEN.items() %}<a href="{{ link(when=id) }}"{% if when == id %} class="on" aria-current="page"{% endif %}>{{ item[0] }}</a>{% endfor %}
+  </nav>
+</div>
+{% if q %}<p class="sub found"><a class="back" href="{{ link(q='', day='today') }}">‹ Back to today</a></p>{% endif %}
 {% if not any_games %}
 <p class="card">No matches in the next 7 days.
 {% if newest %}The newest match in the fixture list is {{ newest }}. football-data.co.uk adds the
 next round a few days before it is played, so look again then.{% endif %}</p>
 {% elif not leagues %}
-<p class="card">No games on this day. Try another day above, or Week for everything.</p>
+<p class="card">{% if q %}No games in the next 7 days match “{{ q }}”. Check the spelling, or
+  try a league name such as Championship.{% elif when %}No games at that time of day. Choose Any
+  time to see them all.{% elif tab.past %}No results or picks are stored for this day.{% else %}
+  No games on this day. Try another day above, or Week for everything.{% endif %}</p>
 {% endif %}
 {% if view == "time" %}
 {% set ns = namespace(day=None) %}
 {% for m in by_time %}
 {% if tab.id == "week" and m.match_date != ns.day %}<h3 class="day">{{ day_heading(m.match_date) }}</h3>{% set ns.day = m.match_date %}{% endif %}
-{{ fixture(m, true, false) }}
+{{ game(m, true, false) }}
 {% endfor %}
 {% else %}
-{% if leagues|length > 1 %}
-<nav class="chips" aria-label="Leagues">
-  {% for league in leagues %}<a href="#{{ league.code }}">{{ league.name }}</a>{% endfor %}
-</nav>
-{% endif %}
 {% if favourites %}
 <h2 class="league">Favourites</h2>
 {% for m in favourites %}{{ fixture(m, true) }}{% endfor %}
 {% endif %}
 {% for league in leagues %}
-<h2 class="league" id="{{ league.code }}">{{ league.name }}</h2>
+<h2 class="league fl" id="{{ league.code }}">{% if league.page %}<a class="lhead" href="/league/{{ league.code|urlencode }}">{% else %}<span class="lhead">{% endif %}{{ flag(league.code) }}<span class="ln">{{ league.name }}</span><span class="lc">{{ league.count }} {{ "game" if league.count == 1 else "games" }}</span>{% if league.page %}<span class="go" aria-hidden="true">›</span></a>{% else %}</span>{% endif %}</h2>
 {% for day, matches in league.days.items() %}
 {% if tab.id == "week" %}<h3 class="day">{{ day }}</h3>{% endif %}
-{% for m in matches %}{{ fixture(m) }}{% endfor %}
+{% for m in matches %}{{ game(m) }}{% endfor %}
 {% endfor %}
 {% endfor %}
 {% endif %}
-{% if any_games %}<p class="sub">Boxes: each team's last 5 league results this season, newest
-  first. The badge is our pick: the likeliest of home win, draw and away win.</p>{% endif %}
+{% if any_games %}<p class="sub key">The bar shows the chances of a home win, a draw and an away
+  win. The boxes are each team's last 5 league results this season, newest first. Our pick is
+  the likeliest of the three.</p>{% endif %}
 {% endblock %}

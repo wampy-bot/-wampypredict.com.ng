@@ -38,9 +38,11 @@ def test_the_menu_has_a_leagues_button_and_the_list_has_our_leagues_with_flags(
     for name in ("England: Premier League", "Spain: La Liga", "Italy: Serie A",
                  "Germany: Bundesliga", "France: Ligue 1", "Netherlands: Eredivisie",
                  "Portugal: Primeira Liga", "England: Championship", "Belgium: Pro League",
-                 "Turkey: Super Lig", "Greece: Super League", "Scotland: Premiership"):
+                 "Turkey: Super Lig", "Greece: Super League", "Scotland: Premiership",
+                 "England: League One", "England: National League", "Germany: 2. Bundesliga",
+                 "Spain: Segunda Division", "Scotland: League Two"):
         assert name in html, name
-    assert html.count('class="flag"') == 12 and 'href="/league/E0"' in html
+    assert html.count('class="flag"') == 22 and 'href="/league/E0"' in html
     assert "2025-26" in html                                   # the season shown for E0
     assert client_for().get("/leagues").headers["location"] == "/login"
 

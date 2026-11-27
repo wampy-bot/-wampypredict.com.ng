@@ -5,8 +5,8 @@
 {% if error %}<p class="note" role="alert">{{ error }}</p>{% endif %}
 <form method="post" action="/login">
   <label for="pin">PIN</label>
-  <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password"
-         required autofocus>
+  <input id="pin" name="pin" type="text" inputmode="numeric" autocomplete="off"
+         autocapitalize="off" autocorrect="off" spellcheck="false" required autofocus>
   <button type="submit">Open</button>
 </form>
 {% endblock %}
