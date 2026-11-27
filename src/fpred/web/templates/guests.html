@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block body %}
+<a class="back" href="/ideas">‹ Ideas</a>
+<h1>Tester passes</h1>
+<p class="sub">A pass lets one person look around the app for {{ hours }} hours from when you
+make it. They can open every page, but can't save anything, and they can send you ideas.</p>
+<form method="post" action="/guests/make">
+  <label for="name">Who is it for?</label>
+  <input id="name" name="name" maxlength="{{ max_name }}" autocomplete="off" placeholder="Name">
+  <button type="submit">Make a {{ hours }}-hour pass</button>
+</form>
+{% if rows %}<h2>Passes</h2>{% endif %}
+{% for p in rows %}
+<div class="card pass{% if p.new %} new{% endif %}">
+  <h3>{{ p.name }}</h3>
+  {% if p.live %}
+  <p><code class="pass">{{ p.code }}</code></p>
+  <p class="sub">Works until {{ p.ends }}.{% if p.new %} Send this code to {{ p.name }}: they
+  open the app's address and type it in the PIN box.{% endif %}</p>
+  <form method="post" action="/guests/stop">
+    <input type="hidden" name="pass_id" value="{{ p.pass_id }}">
+    <button class="quiet" type="submit">Stop now</button>
+  </form>
+  {% else %}
+  <p class="sub">{{ p.state }}</p>
+  {% endif %}
+</div>
+{% endfor %}
+{% endblock %}

@@ -1,5 +1,6 @@
 """What can't be rebuilt from the raw downloads: the owner's choices (favourite teams, the
-slip and its filters, typed odds) and the frozen predictions.
+slip and its filters, typed odds), the frozen predictions, and the tester passes with the
+ideas sent through them.
 
 Kept in its own file (``data/owner.db``), apart from the football database. Every function
 commits its own change.
@@ -56,6 +57,13 @@ CREATE TABLE IF NOT EXISTS disagree (
   kickoff_utc TEXT, key TEXT NOT NULL, label TEXT NOT NULL, chance REAL NOT NULL,
   flagged_utc TEXT NOT NULL,
   PRIMARY KEY (competition, match_date, home, away, key));
+CREATE TABLE IF NOT EXISTS guest_passes (
+  pass_id INTEGER PRIMARY KEY, name TEXT NOT NULL, code TEXT NOT NULL UNIQUE,
+  made_utc TEXT NOT NULL, ends_utc TEXT NOT NULL, stopped_utc TEXT);
+CREATE TABLE IF NOT EXISTS ideas (
+  idea_id INTEGER PRIMARY KEY, written_utc TEXT NOT NULL, pass_id INTEGER,
+  who TEXT NOT NULL, page TEXT NOT NULL, text TEXT NOT NULL,
+  done INTEGER NOT NULL DEFAULT 0);
 """
 _STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
@@ -286,3 +294,59 @@ def set_disagree(conn: sqlite3.Connection, competition: str, match_date: str, ho
 
 def disagrees(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute("SELECT * FROM disagree ORDER BY match_date, home, flagged_utc").fetchall()
+
+
+# --- tester passes and their ideas ---------------------------------------------------------
+# A pass lets someone the owner trusts look around for a while; ``pass_id`` NULL on an idea
+# means the owner wrote it.
+
+def make_pass(conn: sqlite3.Connection, name: str, code: str, made: datetime,
+              ends: datetime) -> int:
+    """Store a new pass; raises ``sqlite3.IntegrityError`` if ``code`` is already used."""
+    cursor = conn.execute(
+        "INSERT INTO guest_passes (name, code, made_utc, ends_utc) VALUES (?, ?, ?, ?)",
+        (name, code, _stamp(made), _stamp(ends)))
+    conn.commit()
+    return int(cursor.lastrowid)
+
+
+def live_pass(conn: sqlite3.Connection, now: datetime, *, pass_id: int | None = None,
+              code: str | None = None) -> sqlite3.Row | None:
+    """The pass with this id or code if it has neither ended nor been stopped."""
+    column, value = ("pass_id", pass_id) if pass_id is not None else ("code", code)
+    return conn.execute(
+        f"SELECT * FROM guest_passes WHERE {column} = ? AND stopped_utc IS NULL "
+        "AND ends_utc > ?", (value, _stamp(now))).fetchone()
+
+
+def stop_pass(conn: sqlite3.Connection, pass_id: int, now: datetime) -> None:
+    conn.execute("UPDATE guest_passes SET stopped_utc = ? WHERE pass_id = ? "
+                 "AND stopped_utc IS NULL", (_stamp(now), pass_id))
+    conn.commit()
+
+
+def passes(conn: sqlite3.Connection, since: datetime) -> list[sqlite3.Row]:
+    """Passes that end (or ended) after ``since``, newest first."""
+    return conn.execute("SELECT * FROM guest_passes WHERE ends_utc > ? ORDER BY pass_id DESC",
+                        (_stamp(since),)).fetchall()
+
+
+def add_idea(conn: sqlite3.Connection, pass_id: int | None, who: str, page: str, text: str,
+             now: datetime) -> None:
+    conn.execute("INSERT INTO ideas (written_utc, pass_id, who, page, text) VALUES (?, ?, ?, ?, ?)",
+                 (_stamp(now), pass_id, who, page, text))
+    conn.commit()
+
+
+def ideas(conn: sqlite3.Connection, *, pass_id: int | None = None,
+          everyone: bool = False) -> list[sqlite3.Row]:
+    """Newest first: everyone's (for the owner) or the ideas sent with one pass."""
+    if everyone:
+        return conn.execute("SELECT * FROM ideas ORDER BY idea_id DESC").fetchall()
+    return conn.execute("SELECT * FROM ideas WHERE pass_id = ? ORDER BY idea_id DESC",
+                        (pass_id,)).fetchall()
+
+
+def set_idea_done(conn: sqlite3.Connection, idea_id: int, on: bool) -> None:
+    conn.execute("UPDATE ideas SET done = ? WHERE idea_id = ?", (int(on), idea_id))
+    conn.commit()

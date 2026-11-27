@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block body %}
+<a class="back" href="{{ from_page }}">‹ Back</a>
+<h1>Ideas</h1>
+{% if viewer and viewer.owner %}
+<p class="sub">What testers think should be better, newest first. You can write your own too.</p>
+<p><a class="btn quiet" href="/guests">Tester passes</a></p>
+{% else %}
+<p class="sub">What should be better in this app? Anything helps: a page that's hard to
+follow, a number you'd like to see, a league that's missing, something that looks wrong.</p>
+{% endif %}
+{% if sent %}<p class="card">Thanks, your idea is saved.</p>{% endif %}
+{% if error %}<p class="note" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/ideas">
+  <label for="text">Your idea{% if from_page != "/" %} (about {{ from_page }}){% endif %}</label>
+  <textarea id="text" name="text" rows="5" maxlength="{{ max_idea }}" required></textarea>
+  <input type="hidden" name="from" value="{{ from_page }}">
+  <button type="submit">Send</button>
+</form>
+{% for heading, group in groups %}
+<h2>{{ heading }}</h2>
+{% for i in group %}
+<div class="card idea">
+  <p>{{ i.text }}</p>
+  <p class="sub">{{ i.who }} · <a href="{{ i.page }}">{{ i.page }}</a> · {{ i.when }}</p>
+  {% if viewer and viewer.owner %}
+  <form method="post" action="/ideas/done">
+    <input type="hidden" name="idea_id" value="{{ i.idea_id }}">
+    <input type="hidden" name="on" value="{{ 0 if i.done else 1 }}">
+    <button class="quiet" type="submit">{{ "Move back to do" if i.done else "Mark as done" }}</button>
+  </form>
+  {% endif %}
+</div>
+{% endfor %}
+{% endfor %}
+{% endblock %}

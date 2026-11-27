@@ -52,6 +52,17 @@ header.app .name { font-weight: 800; letter-spacing: .01em; flex: 1; display: fl
 header.app .slip { display: flex; align-items: center; gap: 6px; font-weight: 700;
   background: rgba(255, 255, 255, .16); border-radius: 99px; padding: 8px 14px; }
 header.app svg.ic { width: 22px; height: 22px; }
+header.app .ideas { display: flex; align-items: center; gap: 5px; font-weight: 700;
+  padding: 8px 4px; }
+@media (max-width: 380px) { header.app .ideas span { display: none; } }
+.tester { background: var(--warn-bg); color: var(--warn-ink); border-radius: 16px;
+  padding: 10px 14px; margin: 0 0 14px; font-size: .9rem; }
+.tester a { font-weight: 800; text-decoration: underline; }
+code.pass { font-family: var(--cond); font-stretch: condensed; font-size: 2rem; font-weight: 700;
+  letter-spacing: .08em; font-variant-numeric: tabular-nums; user-select: all; }
+.card.pass.new { border-color: var(--pitch); }
+.card.idea p { margin: 0 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.card.idea form { display: block; }
 
 main { max-width: 34rem; margin: 0 auto;
   padding: 16px 16px 96px; }
@@ -370,15 +381,21 @@ form.search button { border-radius: 99px; min-height: 48px; width: 52px; padding
   <symbol id="i-compare" viewBox="0 0 24 24"><circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><path d="M3 20c0-3 1.8-5 4-5s4 2 4 5M13 20c0-3 1.8-5 4-5s4 2 4 5"/></symbol>
   <symbol id="i-trends" viewBox="0 0 24 24"><path d="M3.5 17.5l5-5.5 4 3 7.5-8.5"/><path d="M15.5 6.5H20V11"/><path d="M3.5 21h17"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20.5 20.5"/></symbol>
+  <symbol id="i-idea" viewBox="0 0 24 24"><path d="M9.5 18h5M10.5 21h3"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></symbol>
   <symbol id="i-builder" viewBox="0 0 24 24"><path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M3 12l9 4.5 9-4.5M3 16.5L12 21l9-4.5"/></symbol>
 </svg>
 {% if slip_count is defined %}
 <header class="app"><div class="in">
   <a class="name" href="/">{{ icon("logo") }}Football predictor</a>
+  <a class="ideas" href="/ideas?from={{ here|urlencode }}">{{ icon("idea") }}<span>Ideas</span></a>
   <a class="slip" href="/slip">{{ icon("slip") }}Slip ({{ slip_count }})</a>
 </div></header>
 {% endif %}
 <main>
+{% if viewer and not viewer.owner and slip_count is defined %}
+<p class="tester">Tester pass for {{ viewer.name }}, until {{ viewer.ends }}. Look around as much
+as you like; saving is off. <a href="/ideas?from={{ here|urlencode }}">Send an idea</a></p>
+{% endif %}
 {% block body %}{% endblock %}
 <footer>Chances are estimates from past results, never certainties. Only bet what you can
 afford to lose.</footer>

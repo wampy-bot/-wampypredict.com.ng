@@ -34,6 +34,15 @@ Personal app that turns free football data into honest match probabilities. Desi
 - Phone pages: `uv run fpred serve` (prints the address for the phone; `--port 8010` if 8000 is taken).
   PIN and cookie secret: `FPRED_PIN` and `FPRED_SECRET` in `.env`. The owner wants one fixed
   PIN that never changes: without `FPRED_PIN` the app refuses to start (it never makes one up).
+- Tester passes and the Ideas box: `src/fpred/web/guests.py` (tables `guest_passes` and `ideas`
+  in `data/owner.db`). The owner makes 8-digit passes on `/guests`; each one works for 24 hours
+  from when it's made, or until it's stopped, and is checked against the database on every
+  request. Testers can open every page but can't save anything: the middleware in `app.py`
+  refuses any non-GET request from a tester except `/login` and `/ideas`
+  (`TESTER_POSTS`), so a new save route is closed to testers without any extra code.
+- Public address: https://wampypredict.com.ng goes through a Cloudflare Tunnel to port 8001 on
+  this PC (`~/.cloudflared/config.yml`; Task Scheduler task "Football predictor tunnel"). It
+  works only while the PC is on and `fpred serve` is running.
 
 ## Rules that keep the numbers honest
 - Point-in-time: a prediction may only use data from before kickoff. Training is strictly before the

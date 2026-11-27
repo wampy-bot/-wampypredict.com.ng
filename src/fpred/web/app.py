@@ -3,7 +3,7 @@ match, the slip and the report card. Quick slip, the Tools page and the same-mat
 added by ``fpred.web.extra``.
 
 Server-rendered HTML (Jinja2 with autoescape on). Every page except the PIN form needs a signed
-cookie. Chances are never shown as 0% or 100%: the model can't be certain, so the page can't be.
+cookie: the owner's, or a tester pass's (``fpred.web.guests``), which can look but not save. Chances are never shown as 0% or 100%: the model can't be certain, so the page can't be.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ from fpred.timing import kicked_off as _kicked_off
 from fpred.timing import parse_utc as _parse_utc
 from fpred.value import Value, judge_value
 from fpred.research.cache import ResearchCache
-from fpred.web import extra, leagues
+from fpred.web import extra, guests, leagues
 from fpred.web.flags import flag
 from fpred.web.icon import icon_png, manifest_json
 from fpred.top import day_best
@@ -208,6 +208,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
 
     def page(name: str, status: int = 200, **context: object) -> HTMLResponse:
         context.setdefault("nav", "games")
+        context["viewer"], context["here"] = guests.seen.get()
         if name != "login.html":
             with owner() as conn:
                 context["slip_count"] = len(store.picks(conn))
@@ -308,8 +309,20 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                      if (r["competition"], r["home_team"], r["away_team"], r["match_date"])
                      == (competition, home, away, match_date)), None)
 
+    def viewer_of(request: Request) -> guests.Viewer | None:
+        """The owner (PIN cookie), a tester whose pass is still live, or nobody."""
+        value = request.cookies.get(COOKIE)
+        if _cookie_ok(secret, value):
+            return guests.OWNER
+        pass_id = guests.pass_of_cookie(secret, value)
+        if pass_id is None:
+            return None
+        with owner() as conn:
+            row = store.live_pass(conn, now(), pass_id=pass_id)
+        return guests.viewer_for(row, tz) if row else None
+
     def signed_in(request: Request) -> bool:
-        return _cookie_ok(secret, request.cookies.get(COOKIE))
+        return viewer_of(request) is not None
 
     async def form_of(request: Request) -> dict[str, str]:
         data = parse_qs((await request.body()).decode("utf-8", "replace"), keep_blank_values=True)
@@ -320,6 +333,18 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
 
     def message(status: int, title: str, text: str) -> HTMLResponse:
         return page("message.html", status, title=title, message=text)
+
+    @app.middleware("http")
+    async def who_is_looking(request: Request, call_next: Callable) -> Response:
+        """Note who is looking for the page frame, and turn away anything a tester tries to
+        save (only an idea gets through)."""
+        viewer = viewer_of(request)
+        query = request.url.query
+        guests.seen.set((viewer, request.url.path + (f"?{query}" if query else "")))
+        if (viewer is not None and not viewer.owner and request.method != "GET"
+                and request.url.path not in guests.TESTER_POSTS):
+            return message(403, "Testers can't save", guests.SAVING_OFF)
+        return await call_next(request)
 
     # --- home-screen icon (no PIN: the phone fetches these without the cookie) -----------
 
@@ -347,17 +372,29 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
             return page("login.html", 429,
                         error="Too many wrong tries. Wait a minute, then try again.")
         given = (await form_of(request)).get("pin", "").strip()  # phone keyboards add spaces
-        if not hmac.compare_digest(given.encode(), pin.encode()):
+        if hmac.compare_digest(given.encode(), pin.encode()):
+            throttle["wrong"] = 0
+            expires = int(time.time()) + COOKIE_DAYS * 86400
+            response = go("/")
+            response.set_cookie(COOKIE, f"{expires}.{_sign(secret, expires)}", httponly=True,
+                                samesite="lax", max_age=COOKIE_DAYS * 86400)
+            return response
+        code, tester = guests.normal_code(given), None
+        if guests.is_code(code):
+            with owner() as conn:
+                tester = store.live_pass(conn, now(), code=code)
+        if tester is None:
             throttle["wrong"] += 1
             if throttle["wrong"] >= MAX_WRONG_PINS:
                 throttle.update(wrong=0, locked_until=clock() + LOCK_SECONDS)
             log.warning("wrong PIN from %s", request.client.host if request.client else "?")
             return page("login.html", 401, error="Wrong PIN.")
         throttle["wrong"] = 0
-        expires = int(time.time()) + COOKIE_DAYS * 86400
+        log.info("tester pass %s (%s) signed in", tester["pass_id"], tester["name"])
         response = go("/")
-        response.set_cookie(COOKIE, f"{expires}.{_sign(secret, expires)}", httponly=True,
-                            samesite="lax", max_age=COOKIE_DAYS * 86400)
+        response.set_cookie(COOKIE, guests.tester_cookie(secret, tester["pass_id"]),
+                            httponly=True, samesite="lax",
+                            max_age=guests.seconds_left(tester, now()))
         return response
 
     # --- fixtures and favourites ---------------------------------------------------------
@@ -773,4 +810,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
     leagues.add_routes(app, SimpleNamespace(
         page=page, signed_in=signed_in, go=go, message=message, week=week, owner=owner,
         predictors=predictors, today=today, match_path=_match_path, research=research))
+    guests.add_routes(app, SimpleNamespace(
+        page=page, go=go, message=message, owner=owner, form_of=form_of, viewer_of=viewer_of,
+        now=now, tz=tz))
     return app
