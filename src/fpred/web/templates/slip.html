@@ -15,11 +15,14 @@
   <p class="note">These selections can't all win: two of them in the same match rule each other
     out.</p>
   {% else %}
+  <div class="bigchance{% if warnings %} long{% endif %}">
+    <span class="n">{{ total.chance|percent }}</span>
+    <span class="t">chance that every selection wins{% if one_in %}: about 1 in {{ one_in }}{% endif %}</span>
+  </div>
+  {% for warning in warnings %}<p class="note" role="alert">{{ warning }}</p>{% endfor %}
   <div class="line">
-    <span class="what">Chance that every selection wins</span>
-    <span class="chance">{{ total.chance|percent }}</span>
-    <span class="odds">{% if one_in %}about 1 in {{ one_in }}{% endif %}</span>
-    <span class="odds">fair odds {{ total.chance|fair_odds }}</span>
+    <span class="what">Fair odds for the whole slip</span>
+    <span class="odds">{{ total.chance|fair_odds }}</span>
   </div>
   {% if book_total %}
   <div class="line">
@@ -52,6 +55,9 @@
     <span class="badge{% if p.verdict == BEATS %} ok{% endif %}">{{ p.verdict }}</span>
     <span class="odds">fair odds {{ p.chance|fair_odds }}</span>
   </div>
+  {% if p.chance is not none and p.chance < likely_to_lose %}
+  <p class="lose">More likely to lose than win.</p>
+  {% endif %}
   {% if p.item_id in values %}
   <p class="value{% if values[p.item_id].flagged %} flag{% endif %}">{{ values[p.item_id].text }}</p>
   {% endif %}

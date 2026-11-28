@@ -41,7 +41,16 @@ from fpred.report_card import (
     versus_markets,
 )
 from fpred.settle import MatchKey, Result
-from fpred.slip import LEVELS, Filters, Pick, parse_odds, slip_total, sort_slip
+from fpred.slip import (
+    LEVELS,
+    LIKELY_TO_LOSE,
+    Filters,
+    Pick,
+    parse_odds,
+    slip_total,
+    slip_warnings,
+    sort_slip,
+)
 from fpred.sources.base import SourceError
 from fpred.timing import kicked_off as _kicked_off
 from fpred.timing import parse_utc as _parse_utc
@@ -590,7 +599,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
             p.item_id: judge_value(p.chance, p.book_odds, p.verdict)
             for p in kept if p.book_odds is not None and p.chance is not None}
         return page("slip.html", nav="slip", slip=slip, total=total, one_in=one_in,
-                    filters=filters,
+                    filters=filters, warnings=slip_warnings(total), likely_to_lose=LIKELY_TO_LOSE,
                     levels=LEVELS, book_total=math.prod(typed) if typed else None,
                     book_complete=len(typed) == len(kept), values=values)
 

@@ -63,6 +63,12 @@ code.pass { font-family: var(--cond); font-stretch: condensed; font-size: 2rem; 
 .card.pass.new { border-color: var(--pitch); }
 .card.idea p { margin: 0 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .card.idea form { display: block; }
+.bigchance { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 4px 0 10px; }
+.bigchance .n { font-family: var(--cond); font-stretch: condensed; font-size: 3.4rem;
+  font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; color: var(--pitch); }
+.bigchance.long .n { color: var(--loss); }
+.bigchance .t { color: var(--soft); font-weight: 600; }
+p.lose { color: var(--loss); font-weight: 700; margin: 6px 0 0; }
 
 main { max-width: 34rem; margin: 0 auto;
   padding: 16px 16px 96px; }

@@ -93,6 +93,23 @@ class SlipTotal:
     notes: tuple[str, ...] = field(default_factory=tuple)
 
 
+MAX_CALM_MATCHES = 3        # more matches than this on one slip gets a warning
+LONG_SHOT = 0.10            # a whole slip below this chance gets a warning
+LIKELY_TO_LOSE = 0.5        # a selection below this is more likely to lose than win
+
+
+def slip_warnings(total: SlipTotal) -> list[str]:
+    """Plain warnings for a slip that is long or unlikely to win (spec: safer slips)."""
+    out = []
+    if total.matches > MAX_CALM_MATCHES:
+        out.append(f"More than {MAX_CALM_MATCHES} matches: this slip has {total.matches} matches. "
+                   "Every match you add makes the whole slip much less likely to win.")
+    if total.chance is not None and not total.impossible and total.chance < LONG_SHOT:
+        out.append("Less than a 1 in 10 chance: by our numbers this slip loses at least 9 times "
+                   "out of 10.")
+    return out
+
+
 def side_of(key: str) -> str | None:
     """"home" or "away" for a selection that backs one team, else None."""
     if key in ("home", "1X", "ht_home") or key.startswith("home_"):

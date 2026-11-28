@@ -110,6 +110,47 @@ def test_two_matches_multiply_and_show_one_in_n(tmp_path) -> None:
     assert "25%" in total and "about 1 in 4" in total and "4.00" in total
 
 
+T09 = {"competition": "E0", "home": "T09", "away": "T10", "date": "2026-06-06"}
+LEEDS = {"competition": "E1", "home": "Leeds", "away": "Hull", "date": "2026-06-02"}
+
+
+def test_the_whole_slip_chance_is_shown_big(tmp_path) -> None:
+    client = logged_in(owner_db=tmp_path / "owner.db")
+    add(client)
+    add(client, T05)
+    total = section(client.get("/slip").text, "Whole slip", "Selections")
+    big = total[total.index('class="bigchance"'):]
+    assert '<span class="n">25%</span>' in big[:big.index("</div>")]
+
+
+def test_a_slip_of_more_than_three_matches_gets_a_warning(tmp_path) -> None:
+    client = logged_in(owner_db=tmp_path / "owner.db")
+    for match in (T19, T05, T09):
+        add(client, match)
+    assert "More than 3 matches" not in client.get("/slip").text
+    add(client, LEEDS)
+    total = section(client.get("/slip").text, "Whole slip", "Selections")
+    assert "More than 3 matches" in total and "4 matches" in total
+
+
+def test_a_slip_under_one_in_ten_gets_a_warning(tmp_path) -> None:
+    client = logged_in(predictor=FakePredictor((0.3, 0.3, 0.4)), owner_db=tmp_path / "owner.db")
+    add(client)
+    assert "Less than a 1 in 10 chance" not in client.get("/slip").text      # 30%
+    add(client, T05)                                                         # 9%
+    total = section(client.get("/slip").text, "Whole slip", "Selections")
+    assert "Less than a 1 in 10 chance" in total and "More than 3 matches" not in total
+
+
+def test_a_selection_under_half_says_it_is_more_likely_to_lose(tmp_path) -> None:
+    client = logged_in(owner_db=tmp_path / "owner.db")
+    add(client, key="home")                                                  # 50%: not under
+    add(client, T05, key="away")                                             # 20%
+    cards = section(client.get("/slip").text, "Selections")
+    assert cards.count("More likely to lose than win") == 1
+    assert cards.index("More likely to lose than win") > cards.index("T05 v T06")
+
+
 def test_two_picks_in_one_match_that_cannot_both_win(tmp_path) -> None:
     client = logged_in(owner_db=tmp_path / "owner.db")
     add(client, key="home")
