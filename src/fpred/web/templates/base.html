@@ -402,6 +402,10 @@ form.search button { border-radius: 99px; min-height: 48px; width: 52px; padding
 <p class="tester">Tester pass for {{ viewer.name }}, until {{ viewer.ends }}. Look around as much
 as you like; saving is off. <a href="/ideas?from={{ here|urlencode }}">Send an idea</a></p>
 {% endif %}
+{% if missed_run and not (viewer and not viewer.owner) %}
+<p class="tester">The {{ missed_run.due }} daily update has not run (last good run {{ missed_run.last }}).
+New predictions and results may be missing until it runs again.</p>
+{% endif %}
 {% block body %}{% endblock %}
 <footer>Chances are estimates from past results, never certainties. Only bet what you can
 afford to lose.</footer>

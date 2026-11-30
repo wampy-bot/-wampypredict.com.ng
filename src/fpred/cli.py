@@ -30,6 +30,7 @@ from fpred.evaluate.report import (
     write_tuning_report,
 )
 from fpred.evaluate.tuning import save_settings, tune
+from fpred.heartbeat import record_good_run
 from fpred.logging_setup import setup_logging
 from fpred.pipeline import last_n_seasons, load_history
 from fpred.predict import Predictor
@@ -40,6 +41,7 @@ from fpred.sources.raw_store import RawStore
 
 
 _CHOICES = (*FootballDataUK.capabilities.competitions, "ALL")
+HEARTBEAT_FILE = "last-daily-ok.txt"   # in reports/: written by each good daily run
 
 
 def competitions_for(choice: str) -> list[str]:
@@ -139,6 +141,7 @@ def _serve(paths: Paths, fetcher: Fetcher, server: Server, port: int,
         owner_db=paths.owner_db, results=lambda first, last: _stored_results(paths, first, last),
         book_odds=lambda: source.fixture_odds(codes), football_db=paths.db,
         referees=lambda: source.fixture_referees(codes),
+        heartbeat=paths.reports / HEARTBEAT_FILE,
         today=(lambda: today) if today else date.today)
     address = _lan_address()
     print(f"On this PC:    http://localhost:{port}")
@@ -189,7 +192,9 @@ def _daily(paths: Paths, fetcher: Fetcher, today: date, now: datetime | None = N
         print(f"  no prediction: {reason}")
     print(f"Report card so far: {summary.settled_matches} frozen matches have a result, "
           f"{summary.waiting_matches} are still to be played.")
-    if not summary.ok:
+    if summary.ok:
+        record_good_run(paths.reports / HEARTBEAT_FILE, datetime.now(timezone.utc))
+    else:
         print("Something did not work today. Check the internet connection and run it again: "
               "uv run fpred daily")
     return 0 if summary.ok else 1

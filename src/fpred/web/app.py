@@ -31,6 +31,7 @@ from markupsafe import Markup, escape
 
 from fpred.db import owner as store
 from fpred.evaluate.report import BEATS, NOT_YET
+from fpred.heartbeat import last_good_run, missed_run
 from fpred.leagues import LEAGUES
 from fpred.predict import Line, MatchPrediction
 from fpred.report_card import (
@@ -191,14 +192,16 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                results: Callable[[str, str], Mapping[MatchKey, Result]] = _no_results,
                book_odds: Callable[[], Mapping] = _no_odds,
                football_db: Path | None = None,
-               referees: Callable[[], Mapping] = _no_odds) -> FastAPI:
+               referees: Callable[[], Mapping] = _no_odds,
+               heartbeat: Path | None = None) -> FastAPI:
     """One predictor per league code. ``fixtures`` returns upcoming matches
     (``FIXTURE_COLUMNS``); ``owner_db`` holds favourites, the slip, frozen predictions and what
     the owner typed; ``results(first, last)`` gives the stored results between two dates;
     ``referees()`` gives the referee named for upcoming matches, by (league, date, home, away);
     ``book_odds()`` gives bookmaker odds listed with the fixtures, by (league, date, home, away)
     then line key; ``football_db`` is the results database, for the analysis tools;
-    ``tz=None`` = the PC's zone.
+    ``heartbeat`` is the file each good daily run writes (the owner is warned when a due run is
+    missing); ``tz=None`` = the PC's zone.
     """
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     env = Environment(loader=FileSystemLoader(_TEMPLATES), autoescape=select_autoescape(["html"]))
@@ -221,6 +224,14 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         if name != "login.html":
             with owner() as conn:
                 context["slip_count"] = len(store.picks(conn))
+            if heartbeat is not None:
+                last = last_good_run(heartbeat)
+                due = missed_run(last, now(), tz)
+                if due is not None:
+                    context["missed_run"] = SimpleNamespace(
+                        due=f"{due.astimezone(tz):%H:%M}",
+                        last=(f"{last.astimezone(tz).day} {last.astimezone(tz):%b %H:%M}"
+                              if last else "none recorded"))
         return HTMLResponse(env.get_template(name).render(**context), status_code=status)
 
     def week() -> tuple[list[dict], str | None]:

@@ -304,3 +304,25 @@ def test_count_cards_show_their_lines_and_a_card_without_lines_shows_only_its_re
     woodwork = woodwork[:woodwork.index("</section>")]
     assert "No number" in woodwork and "Add to slip" not in woodwork
     assert "confidence ladder" in html.lower()
+
+
+# --- missed daily run warning --------------------------------------------------------------
+
+def test_the_owner_is_warned_when_a_daily_run_was_missed(tmp_path) -> None:
+    beat = tmp_path / "last-daily-ok.txt"
+    beat.write_text("2026-06-01T07:03:00+00:00", encoding="utf-8")   # the 08:00 run, Lagos
+    late = lambda: datetime(2026, 6, 1, 12, 30, tzinfo=timezone.utc)   # 13:30 Lagos: 12:00 missed
+    page = logged_in(now=late, heartbeat=beat).get("/").text
+    assert "The 12:00 daily update has not run" in page and "last good run 1 Jun 08:03" in page
+
+
+def test_no_warning_while_the_runs_are_on_time(tmp_path) -> None:
+    beat = tmp_path / "last-daily-ok.txt"
+    beat.write_text("2026-06-01T11:02:00+00:00", encoding="utf-8")   # the 12:00 run
+    fine = lambda: datetime(2026, 6, 1, 12, 30, tzinfo=timezone.utc)
+    assert "daily update has not run" not in logged_in(now=fine, heartbeat=beat).get("/").text
+
+
+def test_no_warning_when_the_app_is_not_told_where_runs_are_recorded() -> None:
+    late = lambda: datetime(2026, 6, 1, 12, 30, tzinfo=timezone.utc)
+    assert "daily update has not run" not in logged_in(now=late).get("/").text
