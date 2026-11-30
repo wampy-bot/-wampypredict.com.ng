@@ -1,13 +1,25 @@
 {% extends "base.html" %}
 {% block body %}
 <a class="back" href="/ideas">‹ Ideas</a>
-<h1>Tester passes</h1>
-<p class="sub">A pass lets one person look around the app for {{ hours }} hours from when you
-make it. They can open every page, but can't save anything, and they can send you ideas.</p>
+<h1>Passes</h1>
+<p class="sub">A pass is an 8-digit code that lets one person into the app for as long as you
+choose, from 1 hour up to {{ max_weeks }} weeks. They can open every page but can't save
+anything, and they can send you ideas. You can stop a pass at any time.</p>
+{% if error %}<p class="note" role="alert">{{ error }}</p>{% endif %}
 <form method="post" action="/guests/make">
   <label for="name">Who is it for?</label>
   <input id="name" name="name" maxlength="{{ max_name }}" autocomplete="off" placeholder="Name">
-  <button type="submit">Make a {{ hours }}-hour pass</button>
+  <label for="amount">How long should it work?</label>
+  <div class="length">
+    <input id="amount" name="amount" type="number" inputmode="numeric" min="1" step="1"
+           value="1" required>
+    <select name="unit" aria-label="Hours, days or weeks">
+      <option value="hours">hours</option>
+      <option value="days" selected>days</option>
+      <option value="weeks">weeks</option>
+    </select>
+  </div>
+  <button type="submit">Make a pass</button>
 </form>
 {% if rows %}<h2>Passes</h2>{% endif %}
 {% for p in rows %}

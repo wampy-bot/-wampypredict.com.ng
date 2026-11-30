@@ -224,3 +224,55 @@ def test_the_new_pages_follow_the_page_rules(tmp_path) -> None:
         html = response.text
         assert "http://" not in html and "https://" not in html, path
         assert "100%" not in html and "sure" not in html.lower(), path
+
+
+# --- passes of any length -----------------------------------------------------------------
+
+def _make_for(owner: TestClient, amount: str, unit: str, name: str = "Ada"):
+    return owner.post("/guests/make", data={"name": name, "amount": amount, "unit": unit})
+
+
+def test_the_owner_chooses_hours_days_or_weeks(tmp_path) -> None:
+    owner, _ = owner_and_clock(tmp_path)
+    for amount, unit, ends in (("3", "hours", "Mon 1 Jun, 14:00"),
+                               ("2", "days", "Wed 3 Jun, 11:00"),
+                               ("2", "weeks", "Mon 15 Jun, 11:00")):
+        response = _make_for(owner, amount, unit)
+        assert response.status_code == 303
+        html = owner.get(response.headers["location"]).text
+        new = html[html.index("pass new"):]
+        assert f"Works until {ends}" in new
+
+
+def test_a_short_pass_stops_working_when_its_hours_are_up(tmp_path) -> None:
+    owner, now = owner_and_clock(tmp_path)
+    html = owner.get(_make_for(owner, "3", "hours").headers["location"]).text
+    code = re.findall(r'<code class="pass">(\d{4} \d{4})</code>', html)[0]
+    now.moment = MADE + timedelta(hours=2, minutes=59)
+    as_tester(owner, code)
+    now.moment = MADE + timedelta(hours=3, minutes=1)
+    late = TestClient(owner.app, follow_redirects=False)
+    assert late.post("/login", data={"pin": code}).status_code == 401
+
+
+def test_a_pass_without_a_length_still_lasts_one_day(tmp_path) -> None:
+    owner, _ = owner_and_clock(tmp_path)
+    make_pass(owner)
+    assert "Tue 2 Jun, 11:00" in owner.get("/guests").text
+
+
+def test_a_length_that_is_not_allowed_makes_no_pass(tmp_path) -> None:
+    owner, _ = owner_and_clock(tmp_path)
+    for amount, unit in (("0", "days"), ("-1", "hours"), ("abc", "days"), ("13", "weeks"),
+                         ("2", "years"), ("1.5", "days")):
+        response = _make_for(owner, amount, unit)
+        assert response.status_code == 400, (amount, unit)
+        assert "longest pass is 12 weeks" in response.text
+    assert '<code class="pass">' not in owner.get("/guests").text
+
+
+def test_the_owner_has_a_passes_shortcut_and_testers_do_not(tmp_path) -> None:
+    owner, _ = owner_and_clock(tmp_path)
+    assert 'class="passes" href="/guests"' in owner.get("/").text
+    guest = as_tester(owner, make_pass(owner))
+    assert 'href="/guests"' not in guest.get("/").text

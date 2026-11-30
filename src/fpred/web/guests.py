@@ -1,7 +1,8 @@
 """Tester passes and the Ideas box.
 
 The owner makes a pass on ``/guests`` for someone from the football community: an 8-digit code
-that works for 24 hours from when it is made, or until the owner stops it. The tester types it
+that works for as many hours, days or weeks as the owner chooses (one day if not chosen, at most
+12 weeks) from when it is made, or until the owner stops it. The tester types it
 in the PIN box and can open every page, but nothing they do is saved: the app turns away every
 POST from a tester except sending an idea (``TESTER_POSTS``), so the owner's slip, favourites,
 Forebet picks and report card stay the owner's.
@@ -27,7 +28,11 @@ from fastapi.responses import Response
 
 from fpred.db import owner as store
 
-PASS_HOURS = 24
+PASS_HOURS = 24                    # a pass made without a length lasts one day
+UNIT_HOURS = {"hours": 1, "days": 24, "weeks": 24 * 7}
+MAX_PASS_WEEKS = 12
+TOO_LONG = (f"Choose a whole number of hours, days or weeks. The shortest pass is 1 hour and "
+            f"the longest pass is {MAX_PASS_WEEKS} weeks.")
 CODE_DIGITS = 8
 MAX_NAME = 40
 MAX_IDEA = 2000
@@ -110,6 +115,20 @@ def viewer_for(row: sqlite3.Row, tz: tzinfo | None) -> Viewer:
                   ends=local(row["ends_utc"], tz))
 
 
+def pass_length(amount: str | None, unit: str | None) -> timedelta | None:
+    """How long a pass lasts, from what the owner chose; None when it isn't allowed. No
+    choice at all means one day."""
+    if amount is None and unit is None:
+        return timedelta(hours=PASS_HOURS)
+    amount, unit = (amount or "").strip(), (unit or "").strip()
+    if unit not in UNIT_HOURS or not amount.isdigit():
+        return None
+    hours = int(amount) * UNIT_HOURS[unit]
+    if not 1 <= hours <= MAX_PASS_WEEKS * UNIT_HOURS["weeks"]:
+        return None
+    return timedelta(hours=hours)
+
+
 def inside_page(text: str) -> str:
     """A page of this app to link back to; "/" for anything that could lead elsewhere."""
     text = text.strip()[:MAX_PAGE]
@@ -185,14 +204,8 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
                 store.set_idea_done(conn, int(form["idea_id"]), form.get("on") == "1")
         return ctx.go("/ideas")
 
-    @app.get("/guests")
-    def passes_page(request: Request) -> Response:
-        viewer = ctx.viewer_of(request)
-        if viewer is None:
-            return ctx.go("/login")
-        if not viewer.owner:
-            return owner_only()
-        now, new = ctx.now(), request.query_params.get("new", "")
+    def show_passes(new: str = "", status: int = 200, error: str | None = None) -> Response:
+        now = ctx.now()
         with ctx.owner() as conn:
             rows = store.passes(conn, now - timedelta(days=LIST_DAYS))
         items = []
@@ -203,8 +216,17 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
             items.append(dict(pass_id=r["pass_id"], name=r["name"], code=show_code(r["code"]),
                               ends=local(r["ends_utc"], ctx.tz), live=live, state=state,
                               new=str(r["pass_id"]) == new))
-        return ctx.page("guests.html", nav="ideas", rows=items, hours=PASS_HOURS,
-                        max_name=MAX_NAME)
+        return ctx.page("guests.html", status, nav="ideas", rows=items, max_name=MAX_NAME,
+                        max_weeks=MAX_PASS_WEEKS, error=error)
+
+    @app.get("/guests")
+    def passes_page(request: Request) -> Response:
+        viewer = ctx.viewer_of(request)
+        if viewer is None:
+            return ctx.go("/login")
+        if not viewer.owner:
+            return owner_only()
+        return show_passes(request.query_params.get("new", ""))
 
     @app.post("/guests/make")
     async def make_pass(request: Request) -> Response:
@@ -215,12 +237,15 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
             return owner_only()
         form = await ctx.form_of(request)
         name = " ".join(form.get("name", "").split())[:MAX_NAME] or "Tester"
+        length = pass_length(form.get("amount"), form.get("unit"))
+        if length is None:
+            return show_passes(status=400, error=TOO_LONG)
         made = ctx.now()
         with ctx.owner() as conn:
             for _ in range(20):                  # a code already in use: draw another
                 try:
                     pass_id = store.make_pass(conn, name, new_code(), made,
-                                              made + timedelta(hours=PASS_HOURS))
+                                              made + length)
                     break
                 except sqlite3.IntegrityError:
                     continue
