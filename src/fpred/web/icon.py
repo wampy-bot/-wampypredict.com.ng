@@ -1,7 +1,7 @@
 """The app's own home-screen icon and web app manifest (spec 10.7, step 8b part 11).
 
-The icon is drawn here: a green tile shading from deep to bright green with a white ball and a
-dark green patch in the middle, kept inside the centre so phones that crop icons to a circle
+The icon is drawn here: a red tile shading from deep to masthead red with a white ball and an
+ink patch in the middle, kept inside the centre so phones that crop icons to a circle
 or a rounded square keep all of it. Nothing is fetched or copied from anywhere.
 """
 
@@ -14,19 +14,19 @@ from functools import lru_cache
 
 import numpy as np
 
-DEEP = np.array([12, 92, 54], dtype=float)       # #0c5c36
-TURF = np.array([23, 163, 91], dtype=float)      # #17a35b
+DEEP = np.array([168, 27, 21], dtype=float)      # #a81b15
+TURF = np.array([215, 38, 30], dtype=float)      # #d7261e, masthead red
 CHALK = np.array([255, 255, 255], dtype=float)
-PATCH = np.array([12, 92, 54], dtype=float)
+PATCH = np.array([20, 20, 20], dtype=float)      # ink
 
 MANIFEST = {
-    "name": "Football predictor",
-    "short_name": "Predictor",
+    "name": "WAMPY Predict",
+    "short_name": "WAMPY",
     "start_url": "/",
     "scope": "/",
     "display": "standalone",
-    "background_color": "#edf3ee",
-    "theme_color": "#0c5c36",
+    "background_color": "#E8E8E2",
+    "theme_color": "#D7261E",
     "icons": [
         {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
         {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},

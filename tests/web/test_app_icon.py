@@ -27,9 +27,9 @@ def test_the_icon_is_a_real_png_of_the_right_size(size: int) -> None:
         start = int(size * y) * (1 + size * 4) + 1 + int(size * x) * 4
         return pixels[start:start + 4]
     assert pixel(0.5, 0.72) == bytes([255, 255, 255, 255])     # the white ball
-    red, green, blue = pixel(0.02, 0.02)[:3]                   # the deep green corner
-    assert green > red and green > blue and green < 120
-    assert pixel(0.5, 0.5)[:3] == bytes([12, 92, 54])          # the patch in the middle
+    red, green, blue = pixel(0.02, 0.02)[:3]                   # the deep red corner
+    assert red > green and red > blue and red < 200
+    assert pixel(0.5, 0.5)[:3] == bytes([20, 20, 20])          # the ink patch in the middle
 
 
 def test_manifest_and_icons_are_served_without_the_pin() -> None:
@@ -39,7 +39,7 @@ def test_manifest_and_icons_are_served_without_the_pin() -> None:
     assert manifest.headers["content-type"].startswith("application/manifest+json")
     data = manifest.json()
     assert data["display"] == "standalone" and data["start_url"] == "/"
-    assert data["name"] == "Football predictor"
+    assert data["name"] == "WAMPY Predict"
     sizes = {(i["src"], i["sizes"]) for i in data["icons"]}
     assert ("/icon-192.png", "192x192") in sizes and ("/icon-512.png", "512x512") in sizes
     assert any(i.get("purpose") == "maskable" for i in data["icons"])

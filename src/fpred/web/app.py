@@ -60,6 +60,8 @@ from fpred.research.cache import ResearchCache
 from fpred.web import extra, guests, leagues
 from fpred.web.flags import flag
 from fpred.web.icon import icon_png, manifest_json
+
+FONT_FILE = Path(__file__).parent / "fonts" / "anton.woff2"  # Anton, SIL Open Font License
 from fpred.top import day_best
 from fpred.web.leagues import annotate_fixtures, main_pick
 
@@ -222,6 +224,9 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         context.setdefault("nav", "games")
         context["viewer"], context["here"] = guests.seen.get()
         if name != "login.html":
+            day = today()
+            context.setdefault("dateline", SimpleNamespace(
+                left=f"{day:%a} {day.day} {day:%b} {day:%Y}", right="Chances, not certainties"))
             with owner() as conn:
                 context["slip_count"] = len(store.picks(conn))
             if heartbeat is not None:
@@ -375,6 +380,11 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
     @app.get("/icon-192.png")
     def icon_small() -> Response:
         return Response(icon_png(192), media_type="image/png")
+
+    @app.get("/fonts/anton.woff2")
+    def display_font() -> Response:
+        return Response(FONT_FILE.read_bytes(), media_type="font/woff2",
+                        headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
     @app.get("/icon-512.png")
     def icon_large() -> Response:

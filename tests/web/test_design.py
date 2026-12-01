@@ -44,7 +44,9 @@ def test_pages_load_nothing_from_outside_and_never_claim_certainty(tmp_path) -> 
         assert "http://" not in html and "https://" not in html, path
         for link in re.findall(r"<link [^>]*>", html):          # only our own manifest and icon
             assert re.search(r'href="/[a-z]', link), (path, link)
-        assert "<script src" not in html and "@import" not in html and "url(" not in html, path
+        # the only url( allowed is the app's own display font
+        assert ("<script src" not in html and "@import" not in html
+                and "url(" not in html.replace('url("/fonts/anton.woff2")', "")), path
         assert "100%" not in html and "sure" not in html.lower(), path
         assert "prefers-color-scheme: dark" in html, path
 
