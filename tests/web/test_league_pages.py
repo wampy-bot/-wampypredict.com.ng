@@ -260,7 +260,7 @@ def test_the_ratings_page_ranks_teams_with_arrows(tmp_path, football_db) -> None
 def test_the_top_10_page_lists_tested_picks_linked_to_their_matches(tmp_path) -> None:
     c = logged_in(owner_db=tmp_path / "owner.db", predictor=FakePredictor(verdict=BEATS))
     html = body(c.get("/top").text)
-    for title in ("Match result", "Over or under 2.5 goals", "Both teams to score"):
+    for title in ("Match result", "Over or under 2.5 goals", "Corners"):
         assert title in html, title
     result = html[html.index("<h2>Match result"):html.index("<h2>Over or under")]
     assert result.count('class="card fixture"') == 6 and "50%" in result

@@ -3,9 +3,10 @@
 {% block body %}
 <a class="back" href="/leagues">‹ Leagues</a>
 <h1>Top 10</h1>
-<p class="sub">Our most confident pick in each match of the next 7 days, for the three markets the
-  model is tested on, highest chance first. Only leagues where that market is labelled “tested:
-  beats guessing” count, and picks above 90% are left out because they pay next to nothing.
+<p class="sub">Our most confident pick in each match of the next 7 days, for match result, goals and
+  corners, highest chance first. Only leagues where that market is labelled “tested:
+  beats guessing” count, and picks above 90% are left out because they pay next to nothing (for corners, the
+  likeliest line under 90% is shown).
   The chance is still only a chance: even the top of the list loses often.</p>
 {% for market, result in lists.items() %}
 <h2>{{ titles[market][0] }}</h2>

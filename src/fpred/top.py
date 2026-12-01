@@ -14,11 +14,25 @@ from fpred.predict import MatchPrediction
 from fpred.quick import TOO_SHORT
 
 TOP_N = 10
-TOP_MARKETS: dict[str, tuple[str, tuple[str, ...]]] = {
+MARKETS: dict[str, tuple[str, tuple[str, ...]]] = {
     "result": ("Match result", ("home", "draw", "away")),
     "goals": ("Over or under 2.5 goals", ("over_2.5", "under_2.5")),
     "btts": ("Both teams to score", ("btts_yes", "btts_no")),
+    # every corners line of the match (over or under 8.5, 9.5, ...): keys are matched by prefix
+    "corners": ("Corners", ("corners_over_", "corners_under_")),
 }
+# the markets the Top 10 page lists (the owner swapped both-teams-to-score for corners)
+TOP_MARKETS = {m: MARKETS[m] for m in ("result", "goals", "corners")}
+# the front page's strongest picks keep their original three markets
+DAY_BEST_MARKETS = ("result", "goals", "btts")
+# a market with many lines: its pick is the likeliest tested line at or under the cap,
+# since the likeliest line overall (say over 3.5 corners) is nearly always above it
+LADDER = {"corners"}
+
+
+def _in_market(market: str, key: str) -> bool:
+    keys = MARKETS[market][1]
+    return key.startswith(keys) if market in LADDER else key in keys
 
 
 @dataclass(frozen=True)
@@ -43,16 +57,20 @@ class TopList:
 def top_picks(games: Iterable[tuple[dict, MatchPrediction]], market: str,
               n: int = TOP_N, cap: float = TOO_SHORT) -> TopList:
     """``games``: (fixture row, prediction) pairs of matches still to be played."""
-    keys = TOP_MARKETS[market][1]
     picks, untested, too_short = [], 0, 0
     for fixture, prediction in games:
-        lines = [line for card in prediction.cards for line in card.lines if line.key in keys]
+        lines = [line for card in prediction.cards for line in card.lines
+                 if _in_market(market, line.key)]
         if not lines:
             continue
         tested = [line for line in lines if line.verdict == BEATS]
         if not tested:
             untested += 1
             continue
+        if market in LADDER:
+            # a line under 50% is not a pick; if none sits between 50% and the cap, the match
+            # counts as "above 90%"
+            tested = [line for line in tested if 0.5 <= line.chance <= cap] or tested
         best = max(tested, key=lambda line: line.chance)
         if best.chance > cap:
             too_short += 1
@@ -69,11 +87,11 @@ DAY_BEST_N = 3
 
 def day_best(games: Iterable[tuple[dict, MatchPrediction]], n: int = DAY_BEST_N,
              cap: float = TOO_SHORT) -> list[TopPick]:
-    """The front page's strongest picks: each match's likeliest tested line over the Top 10
-    markets (one per match, none above the cap), highest chance first."""
+    """The front page's strongest picks: each match's likeliest tested line over the result,
+    goals and both-teams-to-score markets (one per match, none above the cap), highest chance first."""
     games = list(games)
     best: dict[tuple[str, str, str], TopPick] = {}
-    for market in TOP_MARKETS:
+    for market in DAY_BEST_MARKETS:
         for pick in top_picks(games, market, n=len(games), cap=cap).picks:
             match = (pick.competition, pick.home, pick.match_date)
             if match not in best or pick.chance > best[match].chance:

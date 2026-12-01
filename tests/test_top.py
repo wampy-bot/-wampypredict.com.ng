@@ -41,7 +41,7 @@ def test_only_ten_are_kept_and_the_markets_are_named() -> None:
             for n in range(15)]
     picks = top_picks(many, "result").picks
     assert len(picks) == 10 and picks[0].home == "T14"
-    assert set(TOP_MARKETS) == {"result", "goals", "btts"}
+    assert set(TOP_MARKETS) == {"result", "goals", "corners"}
     assert top_picks([], "goals").picks == ()
 
 
@@ -54,3 +54,17 @@ def test_the_days_best_takes_one_tested_pick_per_match_across_the_markets() -> N
                                                           ("C", "under_2.5", 0.6)]
     assert [p.home for p in day_best(GAMES, n=1)] == ["A"]
     assert day_best([]) == []
+
+
+def test_corners_take_the_likeliest_tested_line_under_the_cap() -> None:
+    games = [
+        (fixture("A"), prediction("A", {"corners_over_7.5": 0.93, "corners_over_8.5": 0.8,
+                                        "corners_over_9.5": 0.6, "corners_under_7.5": 0.07,
+                                        "btts_yes": 0.88})),
+        (fixture("B"), prediction("B", {"corners_over_3.5": 0.99, "corners_under_3.5": 0.01})),
+        (fixture("C"), prediction("C", {"corners_under_11.5": 0.7}, verdict=NOT_YET)),
+    ]
+    result = top_picks(games, "corners")
+    assert [(p.home, p.key, p.chance) for p in result.picks] == [("A", "corners_over_8.5", 0.8)]
+    assert result.too_short == 1 and result.untested == 1
+    assert top_picks(games, "corners").picks[0].label == "A corners_over_8.5"
