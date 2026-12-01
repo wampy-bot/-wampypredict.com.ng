@@ -43,6 +43,7 @@ class DailySummary:
     skipped: list[str] = field(default_factory=list)      # matches or leagues with no prediction
     settled_matches: int = 0                              # frozen matches that now have a result
     waiting_matches: int = 0                              # frozen matches still to be played
+    backups: list = field(default_factory=list)           # one report per backup source
 
     @property
     def ok(self) -> bool:
@@ -64,6 +65,12 @@ def run_daily(paths: Paths, source, today: date, now: datetime) -> DailySummary:
                     summary.failed.append(f"{code} {result.season}: {result.failed}")
                 summary.new_results += result.inserted
                 summary.updated_results += result.updated
+        refresh = getattr(source, "refresh_backups", None)
+        if refresh is not None:
+            try:
+                summary.backups = refresh(conn, today, now)
+            except Exception:  # a backup must never stop the main job
+                log.exception("backup fixture sources failed")
     finally:
         conn.close()
 

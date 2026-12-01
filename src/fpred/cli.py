@@ -35,6 +35,7 @@ from fpred.logging_setup import setup_logging
 from fpred.pipeline import last_n_seasons, load_history
 from fpred.predict import Predictor
 from fpred.settle import results_between
+from fpred.sources.backups import WithBackups, http_get_json
 from fpred.sources.football_data_uk import FootballDataUK, season_label
 from fpred.sources.http import Fetcher, http_get
 from fpred.sources.raw_store import RawStore
@@ -132,7 +133,8 @@ def _serve(paths: Paths, fetcher: Fetcher, server: Server, port: int,
     if not secret:
         secret = secrets.token_hex(32)
         print("No FPRED_SECRET in the env file: phones need the PIN again after each restart.")
-    source = FootballDataUK(RawStore(paths.raw), fetcher=fetcher)
+    source = WithBackups(FootballDataUK(RawStore(paths.raw), fetcher=fetcher),
+                         RawStore(paths.raw))
     codes = FootballDataUK.capabilities.competitions
     app = create_app(
         predictors={c: Predictor(paths.db, paths.goals_settings(c), c, paths.count_settings(c))
@@ -177,9 +179,19 @@ def _tune(conn: sqlite3.Connection, paths: Paths, competition: str, test_seasons
 
 
 def _daily(paths: Paths, fetcher: Fetcher, today: date, now: datetime | None = None) -> int:
-    source = FootballDataUK(RawStore(paths.raw), fetcher=fetcher, today=lambda: today)
+    env = {**load_env(paths.env_file), **os.environ}
+    # backups use their own downloader; a test's fake fetcher stands in for it too
+    get = http_get_json if fetcher is http_get else (lambda url, headers: fetcher(url))
+    source = WithBackups(FootballDataUK(RawStore(paths.raw), fetcher=fetcher, today=lambda: today),
+                         RawStore(paths.raw), env, get)
     summary = run_daily(paths, source, today, now or datetime.now(timezone.utc))
     print(f"Results: {summary.new_results} new, {summary.updated_results} checked again.")
+    for report in summary.backups:
+        if report.error:
+            print(f"  backup {report.name}: skipped ({report.error})")
+        else:
+            print(f"  backup {report.name}: {report.games} games found, "
+                  f"{report.new_names} team names learned")
     for failure in summary.failed:
         print(f"  did not load: {failure}")
     if summary.fixtures_error:
