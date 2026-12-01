@@ -28,6 +28,9 @@ DAY_BEST_MARKETS = ("result", "goals", "btts")
 # a market with many lines: its pick is the likeliest tested line at or under the cap,
 # since the likeliest line overall (say over 3.5 corners) is nearly always above it
 LADDER = {"corners"}
+# markets the owner wants shown even where they are "not reliable yet" (each such pick is
+# marked, and tested picks come first)
+SHOW_UNTESTED = {"corners"}
 
 
 def _in_market(market: str, key: str) -> bool:
@@ -45,6 +48,7 @@ class TopPick:
     key: str
     label: str
     chance: float
+    tested: bool = True    # False: shown although the market is "not reliable yet" here
 
 
 @dataclass(frozen=True)
@@ -64,9 +68,12 @@ def top_picks(games: Iterable[tuple[dict, MatchPrediction]], market: str,
         if not lines:
             continue
         tested = [line for line in lines if line.verdict == BEATS]
+        is_tested = bool(tested)
         if not tested:
             untested += 1
-            continue
+            if market not in SHOW_UNTESTED:
+                continue
+            tested = lines
         if market in LADDER:
             # a line under 50% is not a pick; if none sits between 50% and the cap, the match
             # counts as "above 90%"
@@ -77,8 +84,9 @@ def top_picks(games: Iterable[tuple[dict, MatchPrediction]], market: str,
             continue
         picks.append(TopPick(fixture["competition"], fixture["match_date"],
                              fixture.get("time", ""), fixture["home_team"],
-                             fixture["away_team"], best.key, best.label, best.chance))
-    picks.sort(key=lambda p: (-p.chance, p.match_date, p.home))
+                             fixture["away_team"], best.key, best.label, best.chance,
+                             is_tested))
+    picks.sort(key=lambda p: (not p.tested, -p.chance, p.match_date, p.home))
     return TopList(tuple(picks[:n]), untested, too_short)
 
 

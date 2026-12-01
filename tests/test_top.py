@@ -65,6 +65,12 @@ def test_corners_take_the_likeliest_tested_line_under_the_cap() -> None:
         (fixture("C"), prediction("C", {"corners_under_11.5": 0.7}, verdict=NOT_YET)),
     ]
     result = top_picks(games, "corners")
-    assert [(p.home, p.key, p.chance) for p in result.picks] == [("A", "corners_over_8.5", 0.8)]
+    # C is "not reliable yet" but corners are still shown, marked and after the tested ones
+    assert [(p.home, p.key, p.chance, p.tested) for p in result.picks] == [
+        ("A", "corners_over_8.5", 0.8, True), ("C", "corners_under_11.5", 0.7, False)]
     assert result.too_short == 1 and result.untested == 1
     assert top_picks(games, "corners").picks[0].label == "A corners_over_8.5"
+
+
+def test_other_markets_still_leave_out_untested_matches() -> None:
+    assert [p.home for p in top_picks(GAMES, "result").picks] == ["A", "C"]
