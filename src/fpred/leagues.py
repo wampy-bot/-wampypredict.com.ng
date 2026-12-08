@@ -30,3 +30,12 @@ LEAGUES: dict[str, str] = {
     "SC2": "Scotland: League One",
     "SC3": "Scotland: League Two",
 }
+
+# European cups: not in LEAGUES, which is the domestic leagues football-data.co.uk covers.
+# They have no league pages, only games, so most pages keep iterating LEAGUES.
+EURO: dict[str, str] = {
+    "CL": "Europe: Champions League",
+    "EL": "Europe: Europa League",
+    "ECL": "Europe: Conference League",
+}
+ALL_LEAGUES: dict[str, str] = {**LEAGUES, **EURO}

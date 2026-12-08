@@ -12,7 +12,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from fpred.leagues import LEAGUES
+from fpred.leagues import ALL_LEAGUES
 from fpred.models.counts import stat_matches
 from fpred.predict import FORM_GAMES, HeadToHead, head_to_head, last_results
 
@@ -119,7 +119,7 @@ def league_trends(conn: sqlite3.Connection, competitions: Iterable[str],
             return float(total.mean()) if len(total) else None
 
         trends.append(LeagueTrend(
-            code, LEAGUES.get(code, code), season, len(this),
+            code, ALL_LEAGUES.get(code, code), season, len(this),
             float((home > away).mean()), float((home == away).mean()),
             float((home < away).mean()), float((home + away).mean()),
             float((home + away > 2.5).mean()), float(((home > 0) & (away > 0)).mean()),

@@ -32,7 +32,7 @@ from markupsafe import Markup, escape
 from fpred.db import owner as store
 from fpred.evaluate.report import BEATS, NOT_YET
 from fpred.heartbeat import last_good_run, missed_run
-from fpred.leagues import LEAGUES
+from fpred.leagues import ALL_LEAGUES, LEAGUES
 from fpred.predict import Line, MatchPrediction
 from fpred.report_card import (
     calibration,
@@ -252,7 +252,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
             r["kickoff_utc"] = r["kickoff_utc"] if isinstance(r["kickoff_utc"], str) else None
             r["time"] = _local_time(r["kickoff_utc"], tz)
             r["started"] = _kicked_off(r["match_date"], r["kickoff_utc"], now(), today())
-            r["league"] = LEAGUES.get(r["competition"], r["competition"])
+            r["league"] = ALL_LEAGUES.get(r["competition"], r["competition"])
         rows.sort(key=lambda r: (r["match_date"], r["kickoff_utc"] or "", r["home_team"]))
         return rows, newest
 
@@ -284,7 +284,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                 "competition": competition, "match_date": match_date, "home_team": home,
                 "away_team": away, "kickoff_utc": kickoffs.get(key),
                 "time": _local_time(kickoffs.get(key), tz), "started": True, "past": True,
-                "league": LEAGUES.get(competition, competition), "result": result,
+                "league": ALL_LEAGUES.get(competition, competition), "result": result,
                 "outcome": outcome, "fav": False,
                 "our": None if pick is None else {
                     "label": pick[1], "chance": pick[2],
@@ -471,7 +471,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                 if r["competition"] == code:
                     days.setdefault(_day_heading(r["match_date"]), []).append(r)
             if days:
-                shown_leagues.append({"code": code, "name": LEAGUES.get(code, code),
+                shown_leagues.append({"code": code, "name": ALL_LEAGUES.get(code, code),
                                       "days": days, "page": code in LEAGUES,
                                       "count": sum(len(m) for m in days.values())})
         checked = [r for r in rows if r.get("our") and r["our"]["hit"] is not None]

@@ -459,15 +459,30 @@ class WithBackups:
         empty = pd.DataFrame(columns=list(FIXTURE_COLUMNS))
         return refresh(conn, self._raw, empty, self._env, today, now, self._get)
 
+    def refresh_cups(self, conn: sqlite3.Connection, today: date, now: datetime):
+        """The daily job's call for the Champions, Europa and Conference League games."""
+        from fpred.sources.european import load_cups  # it imports this module
+
+        return load_cups(conn, self._raw, self._env, today, now,
+                         first=today - timedelta(days=LOOK_BACK_DAYS), get=self._get)
+
     def fetch_fixtures(self, competition: str | Iterable[str], **kwargs) -> pd.DataFrame:
+        from fpred.sources.european import stored_cup_fixtures
+
         wanted = {competition} if isinstance(competition, str) else set(competition)
+        cups = stored_cup_fixtures(self._raw)
+        cups = cups[cups["competition"].isin(wanted)]
+        domestic = [c for c in ([competition] if isinstance(competition, str) else competition)
+                    if c in self.capabilities.competitions]
+        if not domestic:
+            return cups.reset_index(drop=True)
         extra = stored_backups(self._raw)
         extra = extra[extra["competition"].isin(wanted)]
         try:
-            base = self._primary.fetch_fixtures(competition, **kwargs)
+            base = self._primary.fetch_fixtures(domestic, **kwargs)
         except SourceError:
             if extra.empty:
                 raise
             log.warning("football-data.co.uk fixtures unavailable; showing backup games only")
-            return extra.reset_index(drop=True)
-        return add_missing(base, extra).reset_index(drop=True)
+            return pd.concat([extra, cups], ignore_index=True)
+        return pd.concat([add_missing(base, extra), cups], ignore_index=True)
