@@ -385,10 +385,44 @@ form.search button { border-radius: 0; min-height: 48px; width: 52px; padding: 0
   text-transform: uppercase; letter-spacing: .08em; }
 .dateline .in { max-width: 34rem; margin: 0 auto; padding: 6px 16px; display: flex;
   justify-content: space-between; gap: 12px; }
+
+/* Polish pass: print details on the same Back Page. */
+body { background-image: radial-gradient(circle at 1px 1px,
+  color-mix(in srgb, var(--ink) 7%, transparent) 1px, transparent 1.5px);
+  background-size: 6px 6px; scrollbar-color: var(--ink) var(--bg); scrollbar-width: thin; }
+header.app { padding-bottom: 13px; }
+header.app::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 5px;
+  background: var(--hi); }
+.dateline .in span:first-child::before { content: ""; display: inline-block; width: 8px; height: 8px;
+  background: var(--red); margin-right: 8px; vertical-align: 1px; }
+.hero .n { color: var(--red); }
+.hero { border-bottom-width: 4px; }
+.bigchance .n, .big, .ticket .tc { transform: rotate(-1.5deg); }
+.game .side.picked .pc { transform: rotate(-1.5deg); }
+.bar3 { height: 9px; gap: 3px; }
+.bar3 i { transform-origin: left center; }
+.bar { height: 14px; gap: 3px; }
+a.card.fixture.game { transition: background-color .15s; }
+a.card.fixture.game:active { background: var(--tint); }
+.game .top .time { font-size: .85rem; padding: 3px 8px; }
+.card.fixture.game { padding: 16px 0 18px; gap: 8px; }
+.days a { transition: background-color .15s; }
+.days a.on { box-shadow: inset 0 5px 0 var(--red); }
+.days a:active, .tabs a:active, .chips a:active { background: var(--tint); }
+.tabs a.on { box-shadow: inset 0 4px 0 var(--red); }
+button:active, a.btn:active { transform: translateY(2px); }
+nav.tabbar a[aria-current] { box-shadow: inset 0 4px 0 var(--red); }
+.badge.pick { padding: 4px 10px; }
+.tile { transition: background-color .15s, transform .15s; }
+.tile:active { transform: translateY(2px); }
 @media (prefers-reduced-motion: no-preference) {
-  .game .side.picked .pc { animation: mark .5s cubic-bezier(.16, 1, .3, 1) both;
+  .game .side.picked .pc { animation: mark .55s cubic-bezier(.16, 1, .3, 1) both;
     transform-origin: left center; }
-  @keyframes mark { from { transform: scaleX(.2); opacity: .4; } to { transform: none; opacity: 1; } }
+  @keyframes mark { from { transform: scaleX(.2) rotate(-1.5deg); opacity: .4; }
+    to { transform: rotate(-1.5deg); opacity: 1; } }
+  .bar3 i { animation: sweep .7s cubic-bezier(.16, 1, .3, 1) both; }
+  .bar3 i.d { animation-delay: .08s; } .bar3 i.a { animation-delay: .16s; }
+  @keyframes sweep { from { transform: scaleX(0); } to { transform: none; } }
 }
 </style>
 </head>
