@@ -161,3 +161,28 @@ def test_a_league_without_enough_history_is_skipped_with_a_reason(tmp_path, leag
     summary = run_daily(paths, FakeSource(league.head(0)), TODAY, NOW)
     assert summary.frozen_matches == 0
     assert summary.skipped and "load-history" in summary.skipped[0]
+
+
+class CupSource(FakeSource):
+    """A source that also loads the European cups, as WithBackups does."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.cups_loaded = 0
+
+    def refresh_cups(self, conn, today, now):
+        from fpred.sources.european import CupReport
+        self.cups_loaded += 1
+        return CupReport(results=2, fixtures=1)
+
+
+def test_daily_loads_the_cups_and_asks_for_their_games(paths, league) -> None:
+    cup_game = pd.DataFrame([("CL", "2026-06-02", "2026-06-02T19:00:00Z", "Arsenal", "PSG")],
+                            columns=FIXTURES.columns)
+    source = CupSource(league, fixtures=pd.concat([FIXTURES, cup_game], ignore_index=True))
+    summary = run_daily(paths, source, TODAY, NOW)
+    assert source.cups_loaded == 1 and summary.new_results == 12     # 10 league + 2 cup
+    assert summary.fixtures == 3                      # the cup game is in the week
+    # no cup history is loaded here, so the cup game says why it has no prediction
+    assert any(s.startswith("CL:") for s in summary.skipped)
+    assert summary.frozen_matches == 2                # the league games are unharmed

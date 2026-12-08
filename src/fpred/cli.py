@@ -33,9 +33,11 @@ from fpred.evaluate.tuning import save_settings, tune
 from fpred.heartbeat import record_good_run
 from fpred.logging_setup import setup_logging
 from fpred.pipeline import last_n_seasons, load_history
+from fpred.leagues import EURO
 from fpred.predict import Predictor
 from fpred.settle import results_between
 from fpred.sources.backups import WithBackups, http_get_json
+from fpred.sources.european import HISTORY_START, load_cups
 from fpred.sources.football_data_uk import FootballDataUK, season_label
 from fpred.sources.http import Fetcher, http_get
 from fpred.sources.raw_store import RawStore
@@ -57,6 +59,7 @@ def _parser() -> argparse.ArgumentParser:
     load.add_argument("--competition", default="ALL", type=str.upper, choices=_CHOICES,
                       help="football-data.co.uk code (E0 = Premier League), or all")
     load.add_argument("--seasons", type=int, default=10, help="how many seasons, ending with this one")
+    commands.add_parser("load-euro", help="load Champions, Europa and Conference League results")
     commands.add_parser("status", help="show what is loaded")
     check = commands.add_parser("replay", help="test the goals model on past seasons")
     check.add_argument("--competition", default="E0", type=str.upper, choices=_CHOICES)
@@ -138,8 +141,8 @@ def _serve(paths: Paths, fetcher: Fetcher, server: Server, port: int,
     codes = FootballDataUK.capabilities.competitions
     app = create_app(
         predictors={c: Predictor(paths.db, paths.goals_settings(c), c, paths.count_settings(c))
-                    for c in codes},
-        fixtures=lambda: source.fetch_fixtures(codes), pin=pin, secret=secret,
+                    for c in (*codes, *EURO)},
+        fixtures=lambda: source.fetch_fixtures((*codes, *EURO)), pin=pin, secret=secret,
         owner_db=paths.owner_db, results=lambda first, last: _stored_results(paths, first, last),
         book_odds=lambda: source.fixture_odds(codes), football_db=paths.db,
         referees=lambda: source.fixture_referees(codes),
@@ -275,6 +278,16 @@ def _load_history(conn: sqlite3.Connection, paths: Paths, competition: str, seas
     return 1 if failed else 0
 
 
+def _load_euro(conn: sqlite3.Connection, paths: Paths, today: date) -> int:
+    env = {**load_env(paths.env_file), **os.environ}
+    report = load_cups(conn, RawStore(paths.raw), env, today, datetime.now(timezone.utc),
+                       first=HISTORY_START)
+    print(f"European cups: {report.results} results stored, {report.fixtures} games in the next week")
+    if report.error:
+        print(f"Problem: {report.error}")
+    return 1 if report.error else 0
+
+
 def _status(conn: sqlite3.Connection) -> int:
     counts = season_counts(conn)
     if counts.empty:
@@ -306,6 +319,8 @@ def main(argv: list[str] | None = None, *, paths: Paths | None = None,
         if args.command == "daily":
             conn.close()  # the job opens its own connections
             return _daily(paths, fetcher or http_get, day, now)
+        if args.command == "load-euro":
+            return _load_euro(conn, paths, day)
         codes = competitions_for(getattr(args, "competition", "E0"))
         if args.command == "load-history":
             return max(_load_history(conn, paths, code, args.seasons, fetcher or http_get, day)

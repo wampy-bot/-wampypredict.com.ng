@@ -18,6 +18,7 @@ from datetime import date, datetime, timedelta, timezone
 from fpred.config import Paths
 from fpred.db import owner as store
 from fpred.db.connection import connect, init_db
+from fpred.leagues import EURO
 from fpred.pipeline import load_history
 from fpred.predict import Predictor
 from fpred.settle import results_between
@@ -54,6 +55,8 @@ def run_daily(paths: Paths, source, today: date, now: datetime) -> DailySummary:
     """``source`` is a ``DataSource`` that can also ``fetch_fixtures(competitions)``."""
     summary = DailySummary()
     codes = tuple(source.capabilities.competitions)
+    refresh_cups = getattr(source, "refresh_cups", None)
+    freeze_codes = (*codes, *EURO) if refresh_cups is not None else codes
     season = current_season_start(today)
 
     conn = connect(paths.db)
@@ -71,6 +74,15 @@ def run_daily(paths: Paths, source, today: date, now: datetime) -> DailySummary:
                 summary.backups = refresh(conn, today, now)
             except Exception:  # a backup must never stop the main job
                 log.exception("backup fixture sources failed")
+        if refresh_cups is not None:
+            try:
+                cups = refresh_cups(conn, today, now)
+                summary.new_results += cups.results
+                if cups.error:
+                    summary.failed.append(f"European cups: {cups.error}")
+            except Exception:  # the cups must never stop the main job
+                log.exception("European cups failed")
+                summary.failed.append("European cups: crashed, see the log")
     finally:
         conn.close()
 
@@ -78,13 +90,13 @@ def run_daily(paths: Paths, source, today: date, now: datetime) -> DailySummary:
     try:
         try:
             # always ask again: a new round may have been published since the last run
-            table = source.fetch_fixtures(codes, max_age=timedelta(0))
+            table = source.fetch_fixtures(freeze_codes, max_age=timedelta(0))
         except SourceError as exc:
             log.warning("no fixtures: %s", exc)
             summary.fixtures_error = str(exc)
             table = None
         if table is not None:
-            _freeze_week(paths, owner, table, codes, today, now, summary)
+            _freeze_week(paths, owner, table, freeze_codes, today, now, summary)
         _count_settled(paths, owner, summary)
         store.set_setting(owner, LAST_RUN,
                           now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
