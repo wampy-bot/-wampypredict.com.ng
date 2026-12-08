@@ -43,7 +43,7 @@ from fpred.sources.http import Fetcher, http_get
 from fpred.sources.raw_store import RawStore
 
 
-_CHOICES = (*FootballDataUK.capabilities.competitions, "ALL")
+_CHOICES = (*FootballDataUK.capabilities.competitions, *EURO, "ALL")
 HEARTBEAT_FILE = "last-daily-ok.txt"   # in reports/: written by each good daily run
 
 
