@@ -1,5 +1,6 @@
 from datetime import date, datetime, timezone
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -392,3 +393,38 @@ def test_goals_params_can_be_had_for_an_earlier_day_and_are_kept(paths) -> None:
     assert now.as_of == TODAY and before.as_of == date(2026, 5, 4)
     assert now.attack != before.attack
     assert predictor.goals_params(date(2026, 5, 4)) is before            # kept, not refitted
+
+
+# --- chances from bookmakers' prices ---------------------------------------------------------
+
+PRICES = {"home": 1.95, "draw": 3.6, "away": 3.9, "over_2.5": 1.85, "under_2.5": 1.95}
+
+
+def priced(paths, day="2026-06-03", prices=PRICES, code="E0") -> Predictor:
+    return Predictor(paths.db, paths.goals_settings("E0"), "E0",
+                     prices=lambda: {(code, day, "T19", "T00"): prices})
+
+
+def test_a_match_with_prices_uses_them_for_every_goals_market(paths) -> None:
+    write_settings(paths, calibrations={"over_2.5": Platt(a=-1.0, b=1.0, n=500, deviance_drop=9.0)})
+    predictor = priced(paths)
+    prediction = predictor.predict("T19", "T00", TODAY)
+    by_key = lines(prediction)
+    margin = 1 / 1.95 + 1 / 3.6 + 1 / 3.9
+    assert by_key["home"].chance == pytest.approx(1 / 1.95 / margin, abs=0.02)
+    assert by_key["over_2.5"].chance == pytest.approx(1.95 / 3.8, abs=0.02)   # not calibrated
+    assert by_key["btts_yes"].verdict == BEATS and by_key["home_ah_-1.5"].verdict == BEATS
+    assert all(line.verdict == NOT_YET for key, line in by_key.items() if key.startswith("score_"))
+    assert "average prices point to" in prediction.cards[0].why[-1]
+    grid = predictor.grid("T19", "T00", TODAY)
+    assert np.tril(grid, -1).sum() == pytest.approx(by_key["home"].chance)   # the slip agrees
+
+
+@pytest.mark.parametrize("other", [
+    {"day": "2026-05-30"}, {"code": "E1"}, {"prices": {"home": 1.95}}, {"prices": {}},
+])
+def test_without_usable_prices_the_model_is_used(paths, other) -> None:
+    write_settings(paths)
+    plain, unusable = (p.predict("T19", "T00", TODAY) for p in (make(paths), priced(paths, **other)))
+    assert lines(unusable) == lines(plain)
+    assert "The model expects" in unusable.cards[0].why[-1]

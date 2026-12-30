@@ -140,7 +140,8 @@ def _serve(paths: Paths, fetcher: Fetcher, server: Server, port: int,
                          RawStore(paths.raw))
     codes = FootballDataUK.capabilities.competitions
     app = create_app(
-        predictors={c: Predictor(paths.db, paths.goals_settings(c), c, paths.count_settings(c))
+        predictors={c: Predictor(paths.db, paths.goals_settings(c), c, paths.count_settings(c),
+                                 prices=lambda: source.fixture_odds(codes))
                     for c in (*codes, *EURO)},
         fixtures=lambda: source.fetch_fixtures((*codes, *EURO)), pin=pin, secret=secret,
         owner_db=paths.owner_db, results=lambda first, last: _stored_results(paths, first, last),

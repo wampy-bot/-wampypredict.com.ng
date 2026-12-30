@@ -24,9 +24,10 @@ import pandas as pd
 
 from fpred.db.odds import benchmark_odds
 from fpred.evaluate.replay import MIN_TRAINING_MATCHES, replay
-from fpred.evaluate.report import NOT_YET, ReplayReport, build_report
+from fpred.evaluate.report import BEATS, NOT_YET, ReplayReport, build_report
 from fpred.models.calibration import COMPLEMENTS, Platt, apply_calibrations, fit_calibrations
 from fpred.models.goals import MODEL_VERSION
+from fpred.models.market import PRICE_TESTED
 
 log = logging.getLogger(__name__)
 
@@ -147,3 +148,8 @@ def verdict_for(settings: GoalsSettings | None, market: str) -> str:
     if settings is None:
         return NOT_YET
     return settings.verdicts.get(_SAME_VERDICT.get(market, market), NOT_YET)
+
+
+def price_verdict(market: str) -> str:
+    """The honest label for a chance read from bookmakers' prices."""
+    return BEATS if _SAME_VERDICT.get(market, market) in PRICE_TESTED else NOT_YET

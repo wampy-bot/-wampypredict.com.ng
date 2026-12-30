@@ -97,7 +97,7 @@ def run_daily(paths: Paths, source, today: date, now: datetime) -> DailySummary:
             summary.fixtures_error = str(exc)
             table = None
         if table is not None:
-            _freeze_week(paths, owner, table, freeze_codes, today, now, summary)
+            _freeze_week(paths, source, owner, table, freeze_codes, today, now, summary)
         _count_settled(paths, owner, summary)
         warnings = [f"{b.name}: {b.error}" for b in summary.backups if b.error]
         if summary.cups_error:
@@ -110,11 +110,13 @@ def run_daily(paths: Paths, source, today: date, now: datetime) -> DailySummary:
     return summary
 
 
-def _freeze_week(paths: Paths, owner, table, codes: tuple[str, ...], today: date, now: datetime,
-                 summary: DailySummary) -> None:
+def _freeze_week(paths: Paths, source, owner, table, codes: tuple[str, ...], today: date,
+                 now: datetime, summary: DailySummary) -> None:
     last = (today + timedelta(days=DAYS_AHEAD - 1)).isoformat()
     predictors: dict[str, Predictor] = {}
     no_model: set[str] = set()
+    fixture_odds = getattr(source, "fixture_odds", None)
+    prices = fixture_odds(tuple(source.capabilities.competitions)) if fixture_odds else {}
     for row in table.to_dict("records"):
         code, match_date = row["competition"], row["match_date"]
         kickoff = row["kickoff_utc"] if isinstance(row["kickoff_utc"], str) else None
@@ -125,7 +127,8 @@ def _freeze_week(paths: Paths, owner, table, codes: tuple[str, ...], today: date
         if code in no_model:
             continue
         predictor = predictors.setdefault(code, Predictor(
-            paths.db, paths.goals_settings(code), code, paths.count_settings(code)))
+            paths.db, paths.goals_settings(code), code, paths.count_settings(code),
+            prices=lambda: prices))
         try:
             prediction = predictor.predict(row["home_team"], row["away_team"], today)
         except ValueError as exc:

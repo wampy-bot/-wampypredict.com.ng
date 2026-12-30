@@ -87,7 +87,7 @@ def test_quick_slip_best_value_uses_the_fixture_lists_odds(tmp_path) -> None:
     result = html[html.index("Whole slip"):]
     assert "T05 v T06: home label" in result and "T09 v T10" not in result
     assert "Only 1 of the 2 games" in html and "2.40" in result and "+20%" in result
-    assert "bookmakers were more accurate" in html
+    assert "no value to find" in html
 
 
 def test_quick_slip_from_bankers_starts_with_pinned_lines(tmp_path) -> None:

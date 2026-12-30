@@ -10,6 +10,7 @@ import io
 import logging
 from collections.abc import Callable, Iterable
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 
 import pandas as pd
 
@@ -229,6 +230,11 @@ _FIXTURE_ODDS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+@lru_cache(maxsize=4)  # one page asks for the same stored file once per match
+def _stored_fixture_odds(content: bytes, competitions: str | tuple[str, ...]):
+    return parse_fixture_odds(content, competitions)
+
+
 def parse_fixture_odds(content: bytes, competitions: str | Iterable[str]
                        ) -> dict[tuple[str, str, str, str], dict[str, float]]:
     """Bookmaker odds listed with the upcoming matches, by (division, date, home, away) and
@@ -367,7 +373,9 @@ class FootballDataUK:
         if not self._raw.has(SOURCE_NAME, FIXTURES_NAME):
             return {}
         try:
-            return parse_fixture_odds(self._raw.read(SOURCE_NAME, FIXTURES_NAME), competition)
+            return _stored_fixture_odds(
+                self._raw.read(SOURCE_NAME, FIXTURES_NAME),
+                competition if isinstance(competition, str) else tuple(competition))
         except SourceError as exc:
             log.warning("stored %s has no readable odds (%s)", FIXTURES_NAME, exc)
             return {}

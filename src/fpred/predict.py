@@ -2,7 +2,9 @@
 
 The goals model is fitted once per day on matches strictly before that day (point-in-time rule)
 with the tuned settings; without usable settings the defaults are used and every market is
-labelled "not reliable yet". Reasons are templates filled with numbers from those same matches.
+labelled "not reliable yet". Where the fixture list has bookmakers' average prices for a match,
+its goals markets come from those instead (``fpred.models.market``). Reasons are
+templates filled with numbers from those same matches.
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ import logging
 import math
 import sqlite3
 import threading
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -21,7 +24,7 @@ import pandas as pd
 from fpred.db.connection import connect
 from fpred.evaluate.counts import CountSettings, count_verdict, load_count_settings
 from fpred.evaluate.replay import MIN_TRAINING_MATCHES
-from fpred.evaluate.tuning import WINDOW_DAYS, XI, GoalsSettings, load_settings, verdict_for
+from fpred.evaluate.tuning import WINDOW_DAYS, XI, GoalsSettings, load_settings, price_verdict, verdict_for
 from fpred.markets.goals_markets import goal_markets, half_markets, top_scores
 from fpred.models.calibration import apply_calibrations
 from fpred.models.counts import (
@@ -43,6 +46,7 @@ from fpred.models.goals import (
     score_grid,
     training_matches,
 )
+from fpred.models.market import market_params
 
 log = logging.getLogger(__name__)
 
@@ -300,7 +304,10 @@ class Predictor:
     the database file changes (the daily job loaded new results)."""
 
     def __init__(self, db_path: Path, settings_path: Path, competition: str = "E0",
-                 count_settings_path: Path | None = None) -> None:
+                 count_settings_path: Path | None = None,
+                 prices: Callable[[], Mapping] = dict) -> None:
+        """``prices()`` gives upcoming matches' odds by (league, date, home, away), then line."""
+        self._prices = prices
         self._db_path = db_path
         self._settings_path = settings_path
         self._count_settings_path = count_settings_path
@@ -380,7 +387,15 @@ class Predictor:
 
     def grid(self, home: str, away: str, today: date) -> np.ndarray:
         """The match's score grid (rows home goals, columns away goals), as of ``today``."""
-        return score_grid(self._model_for(today).params, home, away)
+        params = self._priced(home, away, today) or self._model_for(today).params
+        return score_grid(params, home, away)
+
+    def _priced(self, home: str, away: str, today: date) -> GoalsParams | None:
+        """The goals parameters behind this match's prices, if the fixture list has them."""
+        for (code, day, h, a), prices in self._prices().items():
+            if (code, h, a) == (self._competition, home, away) and day >= today.isoformat():
+                return market_params(prices, home, away, today)
+        return None
 
     def count_over(self, home: str, away: str, stat: str, line: float,
                    today: date) -> tuple[float, str] | None:
@@ -396,21 +411,27 @@ class Predictor:
     def predict(self, home: str, away: str, today: date) -> MatchPrediction:
         """Every card for ``home`` v ``away``, using only matches before ``today``."""
         model = self._model_for(today)
-        params, settings, training = model.params, model.settings, model.training
+        settings, training = model.settings, model.training
+        priced = self._priced(home, away, today)
+        params = priced or model.params
         grid = score_grid(params, home, away)
         chances = {**goal_markets(grid),
                    **half_markets(params, home, away, model.share)}
-        if settings is not None:
+        if settings is not None and priced is None:   # they correct the model, not prices
             chances = apply_calibrations(pd.DataFrame([chances]), settings.calibrations).iloc[0].to_dict()
         lam, mu = expected_goals(params, home, away)
 
+        def verdict(key: str) -> str:
+            return price_verdict(key) if priced else verdict_for(settings, key)
+
         def lines(*pairs: tuple[str, str]) -> tuple[Line, ...]:
-            return tuple(Line(key, label, float(chances[key]), verdict_for(settings, key))
+            return tuple(Line(key, label, float(chances[key]), verdict(key))
                          for key, label in pairs)
 
         home_stats = venue_stats(training, home, home=True)
         away_stats = venue_stats(training, away, home=False)
-        expected = f"The model expects about {lam:.1f} goals for {home} and {mu:.1f} for {away}."
+        who = "The bookmakers' average prices point to" if priced else "The model expects"
+        expected = f"{who} about {lam:.1f} goals for {home} and {mu:.1f} for {away}."
         scores = top_scores(grid, 3)
         cards = (
             Card("Match result", lines(
@@ -423,7 +444,7 @@ class Predictor:
                 ("btts_yes", "Both teams score: yes"), ("btts_no", "Both teams score: no"),
             ), (_goals_reason(home, home_stats, "at home"),
                 _goals_reason(away, away_stats, "away"),
-                f"Together the model expects about {lam + mu:.1f} goals.")),
+                f"{who} about {lam + mu:.1f} goals in all.")),
             Card("Halves", lines(
                 ("ht_home", f"Half-time: {home} ahead"), ("ht_draw", "Half-time: level"),
                 ("ht_away", f"Half-time: {away} ahead"),
@@ -447,11 +468,11 @@ class Predictor:
                 f"(a gap of {abs(lam - mu):.1f} to {home if lam >= mu else away}).",)),
             Card("Most likely scores", tuple(
                 Line(f"score_{i}-{j}", f"{home} {i}-{j} {away}", chance,
-                     verdict_for(settings, f"score_{i}-{j}"))
+                     verdict(f"score_{i}-{j}"))
                 for i, j, chance in scores),
                 ("Even the likeliest exact score is usually only around 10 to 15 in 100.",
-                 f"These three scores together cover {sum(c for _, _, c in scores):.0%} of what "
-                 "the model expects.")),
+                 f"These three scores together cover {sum(c for _, _, c in scores):.0%} of the "
+                 "chances.")),
             *(_count_card(count_model, model.count_settings, home, away)
               for count_model in model.counts.values()),
             *_missing_cards(model.patchy, model.absent),
@@ -462,5 +483,6 @@ class Predictor:
             h2h = head_to_head(conn, home, away, today)
         finally:
             conn.close()
-        little = tuple(team for team in (home, away) if not params.rating(team)[2])
-        return MatchPrediction(home, away, cards, little, lam, mu, settings is not None, h2h)
+        little = tuple(team for team in (home, away) if not model.params.rating(team)[2])
+        return MatchPrediction(home, away, cards, little, lam, mu,
+                               settings is not None or priced is not None, h2h)

@@ -278,7 +278,7 @@ def test_typed_odds_get_a_value_badge_only_when_the_market_is_tested(tmp_path) -
                                     "odds": "2.40"})
     html = client.get("/slip").text
     assert "Value flag: +20%" in html and 'class="value flag"' in html
-    assert "bookmakers were more accurate" in html          # the honest caution
+    assert "average price across bookmakers" in html          # the honest caution
     client.post("/slip/odds", data={"id": item_id(html, "home label"), "odds": "2.10"})
     html = client.get("/slip").text
     assert "inside the 10% margin" in html and 'class="value flag"' not in html

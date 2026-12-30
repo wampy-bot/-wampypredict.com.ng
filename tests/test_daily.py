@@ -202,3 +202,13 @@ def test_a_source_that_fails_is_kept_as_a_warning_and_the_run_still_counts(paths
         "apifootball.com: Please pay; European cups: Please pay")
     run_daily(paths, CupSource(league), TODAY, NOW)            # it answers again
     assert get_setting(owner, "source_warnings") == ""
+
+
+def test_the_frozen_chance_comes_from_the_prices_in_the_fixture_list(paths, league) -> None:
+    source = FakeSource(league)
+    source.fixture_odds = lambda codes: {("E0", "2026-06-01", "T19", "T00"): {
+        "home": 8.0, "draw": 5.0, "away": 1.4, "over_2.5": 1.6, "under_2.5": 2.3}}
+    run_daily(paths, source, TODAY, NOW)
+    home = [r["chance"] for r in frozen(connect_owner(paths.owner_db))
+            if r["key"] == "home" and r["home"] == "T19"]
+    assert home == [pytest.approx(1 / 8 / (1 / 8 + 1 / 5 + 1 / 1.4), abs=0.02)]

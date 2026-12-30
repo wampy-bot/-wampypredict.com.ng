@@ -60,9 +60,10 @@
   </form>
   {% endif %}
   {% if choice.style in ("value", "mix") %}
-  <p class="sub" style="margin-top: 12px">Value compares the model's chance with the bookmakers'
-    average odds in the fixture list. In testing, bookmakers were more accurate than this model
-    on match results, so a value flag is a reason to look closer and nothing more.</p>
+  <p class="sub" style="margin-top: 12px">Value compares the app's chance with the bookmakers'
+    average odds in the fixture list. Where the app's chance already comes from those prices
+    there is no value to find, so expect few flags or none here. Type your own bookmaker's odds
+    on the slip to see if it pays more than the average.</p>
   {% endif %}
 </section>
 {% endif %}
