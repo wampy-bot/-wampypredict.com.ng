@@ -264,6 +264,9 @@ def test_the_top_10_page_lists_tested_picks_linked_to_their_matches(tmp_path) ->
         assert title in html, title
     result = html[html.index("<h2>Match result"):html.index("<h2>Over or under")]
     assert result.count('class="card fixture"') == 6 and "50%" in result
+    lead = html[html.index('<section class="hero"'):html.index("</section>")]
+    assert "Pick of the day · Today" in lead and 'name="home" value="T19"' in lead
+    assert "Fair odds 2.00" in lead and "a reason" in lead and 'action="/slip/add"' in lead
     assert 'href="/match/E0/T19/T00/2026-06-01"' in result
     assert "No tested" in html                                  # the fake has no goal lines
     untested = body(logged_in(owner_db=tmp_path / "o2.db").get("/top").text)

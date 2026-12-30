@@ -1,20 +1,56 @@
 {% extends "base.html" %}
-{% block title %}Top 10{% endblock %}
+{% block title %}Top picks{% endblock %}
 {% block body %}
 <a class="back" href="/leagues">‹ Leagues</a>
-<h1>Top 10</h1>
-<p class="sub">Our most confident pick in each match of the next 7 days, for match result, goals and
-  corners, highest chance first. Only leagues where that market is labelled “tested:
-  beats guessing” count, and picks above 90% are left out because they pay next to nothing (for corners, the
-  likeliest line under 90% is shown).
-  The chance is still only a chance: even the top of the list loses often.</p>
+<h1>Top picks</h1>
+{% if best %}{% set lead = best[0] %}
+<section class="hero">
+  <h2>Pick of the day · {{ "Today" if is_today else lead.match_date|short_date }}{% if lead.time %}, {{ lead.time }}{% endif %}</h2>
+  <a class="count" href="{{ match_path(lead.competition, lead.home, lead.away, lead.match_date) }}">
+    <span class="n">{{ lead.chance|percent }}</span>
+    <div>
+      <div class="t">{{ lead.label }}</div>
+      <div class="s">{{ flag(lead.competition) }} {{ lead.home }} v {{ lead.away }}</div>
+    </div>
+  </a>
+  {% if lead.why %}<p class="sub">{{ lead.why }}</p>{% endif %}
+  <p><b>Fair odds {{ lead.chance|fair_odds }}.</b> Below that, it loses money over time even if our chance is right.</p>
+  <form method="post" action="/slip/add">
+    <input type="hidden" name="competition" value="{{ lead.competition }}">
+    <input type="hidden" name="home" value="{{ lead.home }}">
+    <input type="hidden" name="away" value="{{ lead.away }}">
+    <input type="hidden" name="date" value="{{ lead.match_date }}">
+    <input type="hidden" name="key" value="{{ lead.key }}">
+    <input type="hidden" name="next" value="/top">
+    <button type="submit">{{ icon("slip") }}Add to slip</button>
+  </form>
+</section>
+{% endif %}
+{% if record %}
+<section class="card">
+  <h3>Last 7 days: {{ record.won }} of {{ record.settled }} won</h3>
+  <p class="sub">Every game's strongest tested pick, wins and losses. We gave them {{ record.said|percent }} on average; {{ (record.won / record.settled)|percent }} won.{% if record.settled < few %} Too few to judge yet.{% endif %}</p>
+</section>
+{% endif %}
+{% if combos %}
+<h2>The day's strongest together</h2>
+{% for name, picks, chance in combos %}
+<div class="line{% if loop.first %} first{% endif %}">
+  <span class="what">{{ name }}</span>
+  <span class="chance">{{ chance|percent }}</span>
+  <span class="sub">{% for p in picks %}{{ p.label }} ({{ p.home }} v {{ p.away }}){% if not loop.last %}<br>{% endif %}{% endfor %}</span>
+  <span class="odds">fair odds {{ chance|fair_odds }}</span>
+</div>
+{% endfor %}
+<p class="sub">That is the chance every pick wins. Each one you add makes the slip more likely to lose.</p>
+{% endif %}
 {% for market, result in lists.items() %}
 <h2>{{ titles[market][0] }}</h2>
 {% for t in result.picks %}
 <a class="card fixture" href="{{ match_path(t.competition, t.home, t.away, t.match_date) }}">
   <span class="time">{{ loop.index }}</span>
   <span class="teams">{{ t.label }}
-    <span class="league">{{ flag(t.competition) }} {{ t.home }} v {{ t.away }} · {{ t.match_date|short_date }}{% if t.time %}, {{ t.time }}{% endif %}</span>{% if not t.tested %}
+    <span class="league">{{ flag(t.competition) }} {{ t.home }} v {{ t.away }} · {{ t.match_date|short_date }}{% if t.time %}, {{ t.time }}{% endif %} · fair odds {{ t.chance|fair_odds }}</span>{% if not t.tested %}
     <span class="badge">not reliable yet</span>{% endif %}</span>
   <span class="badge pick">{{ t.chance|percent }}</span>
   <span class="go" aria-hidden="true">›</span>

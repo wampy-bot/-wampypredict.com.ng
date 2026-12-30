@@ -9,6 +9,7 @@ already has.
 from __future__ import annotations
 
 from datetime import date, timedelta
+from math import prod
 from types import SimpleNamespace
 from typing import NamedTuple
 from urllib.parse import quote, urlencode
@@ -19,6 +20,7 @@ from fastapi.responses import Response
 from fpred.db import owner as store
 from fpred.leagues import LEAGUES
 from fpred.predict import MatchPrediction
+from fpred.report_card import FEW
 from fpred.research.cache import Research
 from fpred.research.data import VENUES, WINDOW_NAMES
 from fpred.research.form import GOALS_GAP, LAST, POINTS_GAP, form_checks, window_start
@@ -27,7 +29,7 @@ from fpred.research.referees import REFEREE_LEAGUES
 from fpred.research.streaks import STREAKS, Streak
 from fpred.research.tables import sort_stats
 from fpred.sources.base import SourceError
-from fpred.top import TOP_MARKETS, top_picks
+from fpred.top import TOP_MARKETS, day_best, recent_record, top_picks
 
 TABS: dict[str, str] = {"table": "Table", "fixtures": "Fixtures", "results": "Results",
                         "stats": "Stats", "streaks": "Streaks"}
@@ -298,8 +300,19 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
             if prediction is not None:
                 games.append((r, prediction))
         lists = {market: top_picks(games, market) for market in TOP_MARKETS}
+        best = day_best(games, n=len(games))
+        # the first day with a pick: bookmakers' prices, our better source, only list near match day
+        first = min((p.match_date for p in best), default="")
+        best = [p for p in best if p.match_date == first]
+        week_ago, yesterday = ((ctx.today() - timedelta(days=n)).isoformat() for n in (7, 1))
+        with ctx.owner() as conn:
+            frozen = store.frozen(conn, week_ago, yesterday)
         return page("top.html", nav="leagues", lists=lists, titles=TOP_MARKETS,
-                    games=len(games), match_path=ctx.match_path)
+                    games=len(games), match_path=ctx.match_path, best=best,
+                    is_today=first == ctx.today().isoformat(), few=FEW,
+                    combos=[(name, best[:n], prod(p.chance for p in best[:n]))
+                            for name, n in (("Double", 2), ("Treble", 3)) if len(best) >= n],
+                    record=recent_record(frozen, ctx.results(week_ago, yesterday)))
 
     @app.get("/hotcold")
     def hot_and_cold(request: Request) -> Response:

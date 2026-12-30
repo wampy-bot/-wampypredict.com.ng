@@ -2,7 +2,8 @@
 
 from fpred.evaluate.report import BEATS, NOT_YET
 from fpred.predict import Card, Line, MatchPrediction
-from fpred.top import TOP_MARKETS, top_picks
+from fpred.settle import Result
+from fpred.top import TOP_MARKETS, recent_record, top_picks
 
 
 def prediction(home, chances: dict[str, float], verdict=BEATS) -> MatchPrediction:
@@ -74,3 +75,17 @@ def test_corners_take_the_likeliest_tested_line_under_the_cap() -> None:
 
 def test_other_markets_still_leave_out_untested_matches() -> None:
     assert [p.home for p in top_picks(GAMES, "result").picks] == ["A", "C"]
+
+
+def test_the_record_counts_each_matchs_strongest_tested_pick_win_or_lose() -> None:
+    def rows(home, key, chance, verdict=BEATS):
+        return {"competition": "E0", "match_date": "2026-06-01", "home": home, "away": "Z",
+                "key": key, "label": key, "chance": chance, "verdict": verdict}
+    frozen = [rows("A", "home", 0.8), rows("A", "over_2.5", 0.6),   # only the 80% line counts
+              rows("B", "home", 0.6), rows("C", "home", 0.7),       # B loses, C has no result
+              rows("D", "home", 0.7, NOT_YET), rows("E", "home", 0.95)]
+    results = {("E0", "2026-06-01", home, "Z"): Result(*score) for home, score in
+               {"A": (1, 0), "B": (0, 2), "D": (1, 0), "E": (1, 0)}.items()}
+    record = recent_record(frozen, results)
+    assert (record.won, record.settled, round(record.said, 3)) == (1, 2, 0.7)
+    assert recent_record(frozen, {}) is None

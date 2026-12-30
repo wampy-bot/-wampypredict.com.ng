@@ -6,12 +6,13 @@ picks. A match's pick is its likeliest line in that market; it counts only where
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from fpred.evaluate.report import BEATS
-from fpred.predict import MatchPrediction
+from fpred.predict import Card, Line, MatchPrediction
 from fpred.quick import TOO_SHORT
+from fpred.settle import MatchKey, Result, settle
 
 TOP_N = 10
 MARKETS: dict[str, tuple[str, tuple[str, ...]]] = {
@@ -49,6 +50,7 @@ class TopPick:
     label: str
     chance: float
     tested: bool = True    # False: shown although the market is "not reliable yet" here
+    why: str = ""
 
 
 @dataclass(frozen=True)
@@ -85,7 +87,8 @@ def top_picks(games: Iterable[tuple[dict, MatchPrediction]], market: str,
         picks.append(TopPick(fixture["competition"], fixture["match_date"],
                              fixture.get("time", ""), fixture["home_team"],
                              fixture["away_team"], best.key, best.label, best.chance,
-                             is_tested))
+                             is_tested, next((card.why[-1] for card in prediction.cards
+                                              if best in card.lines and card.why), "")))
     picks.sort(key=lambda p: (not p.tested, -p.chance, p.match_date, p.home))
     return TopList(tuple(picks[:n]), untested, too_short)
 
@@ -105,3 +108,33 @@ def day_best(games: Iterable[tuple[dict, MatchPrediction]], n: int = DAY_BEST_N,
             if match not in best or pick.chance > best[match].chance:
                 best[match] = pick
     return sorted(best.values(), key=lambda p: (-p.chance, p.match_date, p.home))[:n]
+
+
+@dataclass(frozen=True)
+class Record:
+    won: int
+    settled: int
+    said: float            # average chance the app gave these picks
+
+
+def recent_record(frozen_rows: Iterable[Mapping],
+                  results: Mapping[MatchKey, Result]) -> Record | None:
+    """How each match's strongest tested pick did, from the lines frozen before kickoff.
+    None when nothing has a result yet."""
+    matches: dict[MatchKey, list[Line]] = {}
+    for r in frozen_rows:
+        matches.setdefault((r["competition"], r["match_date"], r["home"], r["away"]), []).append(
+            Line(r["key"], r["label"], float(r["chance"]), r["verdict"]))
+    games = [({"competition": code, "match_date": day, "home_team": home, "away_team": away},
+              MatchPrediction(home, away, (Card("", tuple(lines), ()),), (), 0.0, 0.0, True))
+             for (code, day, home, away), lines in matches.items()]
+    scored = []
+    for p in day_best(games, n=len(games)):
+        result = results.get((p.competition, p.match_date, p.home, p.away))
+        won = settle(p.key, result) if result is not None else None
+        if won is not None:
+            scored.append((won, p.chance))
+    if not scored:
+        return None
+    return Record(sum(won for won, _ in scored), len(scored),
+                  sum(chance for _, chance in scored) / len(scored))

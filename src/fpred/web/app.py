@@ -840,7 +840,8 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         football_db=football_db, match_path=_match_path, no_fixtures=_NO_FIXTURES))
     leagues.add_routes(app, SimpleNamespace(
         page=page, signed_in=signed_in, go=go, message=message, week=week, owner=owner,
-        predictors=predictors, today=today, match_path=_match_path, research=research))
+        predictors=predictors, today=today, match_path=_match_path, research=research,
+        results=results))
     guests.add_routes(app, SimpleNamespace(
         page=page, go=go, message=message, owner=owner, form_of=form_of, viewer_of=viewer_of,
         now=now, tz=tz))
