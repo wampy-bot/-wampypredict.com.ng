@@ -209,7 +209,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
     env = Environment(loader=FileSystemLoader(_TEMPLATES), autoescape=select_autoescape(["html"]))
     env.filters.update(percent=percent, fair_odds=fair_odds, short_date=_short_date)
     env.globals.update(BEATS=BEATS, icon=icon, flag=flag, team_path=leagues.team_path)
-    research = ResearchCache(football_db, tuple(predictors)) if football_db else None
+    research = ResearchCache(football_db, tuple(predictors), book_odds) if football_db else None
     throttle = {"wrong": 0, "locked_until": 0.0}
 
     @contextmanager

@@ -61,3 +61,12 @@ def test_the_cache_works_things_out_once_until_the_database_changes(football_db)
     later = cache.get(TODAY)
     assert later is not first
     assert ResearchCache(football_db.parent / "missing.db", ("E0",)).get(TODAY) is None
+
+
+def test_new_bookmaker_prices_drop_the_kept_predictions(football_db) -> None:
+    prices = {"home": 2.0}
+    cache = ResearchCache(football_db, ("E0",), lambda: dict(prices))
+    first = cache.get(TODAY)
+    assert cache.get(TODAY) is first
+    prices["home"] = 1.8
+    assert cache.get(TODAY) is not first

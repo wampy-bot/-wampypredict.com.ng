@@ -1,14 +1,15 @@
 """Work the league pages' tables out once and reuse them (spec 10.7: keep pages fast).
 
 ``ResearchCache.get(today)`` loads the stored results the first time a page needs them on a
-given day, and again only after the database file changes (the daily job wrote new results).
+given day, and again only after the database file changes (the daily job wrote new results) or
+the bookmakers' prices do (kept predictions are made from them).
 Each table is then worked out once and kept with ``Research.memo``.
 """
 
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Hashable, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 from typing import TypeVar
@@ -120,11 +121,13 @@ class Research:
 
 
 class ResearchCache:
-    def __init__(self, db_path: Path, competitions: Sequence[str]) -> None:
+    def __init__(self, db_path: Path, competitions: Sequence[str],
+                 prices: Callable[[], Mapping] = dict) -> None:
         self._db_path = db_path
+        self._prices = prices
         self._competitions = tuple(competitions)
         self._lock = threading.Lock()
-        self._key: tuple[date, int] | None = None
+        self._key: tuple[date, int, Mapping] | None = None
         self._research: Research | None = None
 
     def get(self, today: date) -> Research | None:
@@ -133,13 +136,14 @@ class ResearchCache:
             stamp = self._db_path.stat().st_mtime_ns
         except OSError:
             return None
+        key = (today, stamp, self._prices())
         with self._lock:
-            if self._research is None or self._key != (today, stamp):
+            if self._research is None or self._key != key:
                 conn = connect(self._db_path)
                 try:
                     matches = load_matches(conn, self._competitions, today)
                 finally:
                     conn.close()
                 self._research = Research(matches, today)
-                self._key = (today, stamp)
+                self._key = key
             return self._research
