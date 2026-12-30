@@ -123,6 +123,16 @@ def test_a_source_failure_is_reported_and_stops_nothing(conn, tmp_path) -> None:
     assert report.error == "no answer"
 
 
+def test_a_payment_request_is_reported_and_no_event_found_is_not(conn, tmp_path) -> None:
+    def load(message):
+        content = json.dumps({"error": 404, "message": message}).encode()
+        return load_cups(conn, RawStore(tmp_path / "raw"), KEY, TODAY, NOW, first=TODAY,
+                         get=fake_get(content))
+    assert load("Please make the payment for your account!").error == (
+        "Please make the payment for your account!")
+    assert load("No event found (please check your plan)!").error is None
+
+
 def test_both_cups_are_trained_together(conn, tmp_path) -> None:
     load_cups(conn, RawStore(tmp_path / "raw"), KEY, TODAY, NOW, first=date(2026, 12, 1),
               get=fake_get(CONTENT))

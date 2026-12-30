@@ -186,3 +186,19 @@ def test_daily_loads_the_cups_and_asks_for_their_games(paths, league) -> None:
     # no cup history is loaded here, so the cup game says why it has no prediction
     assert any(s.startswith("CL:") for s in summary.skipped)
     assert summary.frozen_matches == 2                # the league games are unharmed
+
+
+def test_a_source_that_fails_is_kept_as_a_warning_and_the_run_still_counts(paths, league) -> None:
+    from fpred.sources.backups import SourceReport
+    from fpred.sources.european import CupReport
+    source = CupSource(league)
+    source.refresh_cups = lambda conn, today, now: CupReport(error="Please pay")
+    source.refresh_backups = lambda conn, today, now: [
+        SourceReport("sportapi"), SourceReport("apifootball.com", error="Please pay")]
+    summary = run_daily(paths, source, TODAY, NOW)
+    assert summary.ok
+    owner = connect_owner(paths.owner_db)
+    assert get_setting(owner, "source_warnings") == (
+        "apifootball.com: Please pay; European cups: Please pay")
+    run_daily(paths, CupSource(league), TODAY, NOW)            # it answers again
+    assert get_setting(owner, "source_warnings") == ""

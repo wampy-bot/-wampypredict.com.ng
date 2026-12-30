@@ -467,6 +467,10 @@ as you like; saving is off. <a href="/ideas?from={{ here|urlencode }}">Send an i
 <p class="tester">The {{ missed_run.due }} daily update has not run (last good run {{ missed_run.last }}).
 New predictions and results may be missing until it runs again.</p>
 {% endif %}
+{% if source_warnings and not (viewer and not viewer.owner) %}
+<p class="tester">A data source did not answer properly at the last update, so some games or
+results may be missing. {{ source_warnings }}</p>
+{% endif %}
 {% block body %}{% endblock %}
 <footer>Chances are estimates from past results, never certainties. Only bet what you can
 afford to lose.</footer>

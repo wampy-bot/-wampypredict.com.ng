@@ -229,6 +229,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                 left=f"{day:%a} {day.day} {day:%b} {day:%Y}", right="Chances, not certainties"))
             with owner() as conn:
                 context["slip_count"] = len(store.picks(conn))
+                context["source_warnings"] = store.get_setting(conn, "source_warnings")
             if heartbeat is not None:
                 last = last_good_run(heartbeat)
                 due = missed_run(last, now(), tz)

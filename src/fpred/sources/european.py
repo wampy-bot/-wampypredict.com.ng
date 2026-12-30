@@ -29,7 +29,13 @@ from urllib.parse import urlencode
 import pandas as pd
 
 from fpred.db.matches import upsert_matches
-from fpred.sources.backups import LOOK_AHEAD_DAYS, _stamp, _uk_date, http_get_json
+from fpred.sources.backups import (
+    LOOK_AHEAD_DAYS,
+    _stamp,
+    _uk_date,
+    check_apifootball_error,
+    http_get_json,
+)
 from fpred.sources.base import CANONICAL_MATCH_COLUMNS, SourceError
 from fpred.sources.football_data_uk import FIXTURE_COLUMNS, current_season_start, season_label
 from fpred.sources.raw_store import RawStore
@@ -110,11 +116,9 @@ def parse_cup(content: bytes, code: str) -> tuple[pd.DataFrame, pd.DataFrame]:
         data = json.loads(content.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as exc:
         raise SourceError(f"not JSON: {exc}") from exc
-    if isinstance(data, dict):  # an error, or no games: {"error": ..., "message": ...}
-        if data.get("error") in (404, "404"):
-            data = []
-        else:
-            raise SourceError(f"apifootball.com said: {data.get('message') or data}")
+    if isinstance(data, dict):
+        check_apifootball_error(data)
+        data = []
     played, upcoming = [], []
     for m in data:
         stage = _stage(m.get("league_name"))

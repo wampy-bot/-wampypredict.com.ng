@@ -100,6 +100,12 @@ def test_apifootball_reads_utc_times_and_strips_stage_names() -> None:
         parse_apifootball(b'{"error": 401, "message": "Invalid API key"}')
 
 
+def test_apifootball_asking_for_payment_is_an_error_not_a_week_without_games() -> None:
+    # it sends this with the same code 404 as "No event found"
+    with pytest.raises(SourceError, match="make the payment"):
+        parse_apifootball(b'{"error":404,"message":"Please make the payment for your account!"}')
+
+
 def test_names_are_learned_from_a_unique_matching_result_then_used(tmp_path) -> None:
     conn = db(tmp_path)
     add_result(conn, "E2", "2026-11-29", "Barnsley", "Wycombe", 2, 1)

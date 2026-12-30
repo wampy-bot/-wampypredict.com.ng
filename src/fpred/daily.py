@@ -30,6 +30,7 @@ log = logging.getLogger(__name__)
 
 DAYS_AHEAD = 7
 LAST_RUN = "daily_last_run"
+SOURCE_WARNINGS = "source_warnings"
 
 
 @dataclass
@@ -45,6 +46,7 @@ class DailySummary:
     settled_matches: int = 0                              # frozen matches that now have a result
     waiting_matches: int = 0                              # frozen matches still to be played
     backups: list = field(default_factory=list)           # one report per backup source
+    cups_error: str | None = None                         # why the European cups did not load
 
     @property
     def ok(self) -> bool:
@@ -78,8 +80,7 @@ def run_daily(paths: Paths, source, today: date, now: datetime) -> DailySummary:
             try:
                 cups = refresh_cups(conn, today, now)
                 summary.new_results += cups.results
-                if cups.error:
-                    summary.failed.append(f"European cups: {cups.error}")
+                summary.cups_error = cups.error
             except Exception:  # the cups must never stop the main job
                 log.exception("European cups failed")
                 summary.failed.append("European cups: crashed, see the log")
@@ -98,6 +99,10 @@ def run_daily(paths: Paths, source, today: date, now: datetime) -> DailySummary:
         if table is not None:
             _freeze_week(paths, owner, table, freeze_codes, today, now, summary)
         _count_settled(paths, owner, summary)
+        warnings = [f"{b.name}: {b.error}" for b in summary.backups if b.error]
+        if summary.cups_error:
+            warnings.append(f"European cups: {summary.cups_error}")
+        store.set_setting(owner, SOURCE_WARNINGS, "; ".join(warnings))
         store.set_setting(owner, LAST_RUN,
                           now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     finally:

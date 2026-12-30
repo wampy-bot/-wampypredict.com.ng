@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
+from fpred.db.owner import connect_owner, set_setting
 from tests.web.test_app import EVIL, logged_in
 
 MADE = datetime(2026, 6, 1, 10, 0, tzinfo=timezone.utc)      # 11:00 in Lagos
@@ -276,3 +277,14 @@ def test_the_owner_has_a_passes_shortcut_and_testers_do_not(tmp_path) -> None:
     assert 'class="passes" href="/guests"' in owner.get("/").text
     guest = as_tester(owner, make_pass(owner))
     assert 'href="/guests"' not in guest.get("/").text
+
+
+def test_only_the_owner_sees_that_a_data_source_failed(tmp_path) -> None:
+    owner, _ = owner_and_clock(tmp_path)
+    guest = as_tester(owner, make_pass(owner))
+    conn = connect_owner(tmp_path / "owner.db")
+    set_setting(conn, "source_warnings", "apifootball.com: Please <pay>")
+    assert "apifootball.com: Please &lt;pay&gt;" in owner.get("/").text
+    assert "apifootball.com" not in guest.get("/").text
+    set_setting(conn, "source_warnings", "")
+    assert "data source did not answer" not in owner.get("/").text

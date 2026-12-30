@@ -199,13 +199,21 @@ APIFOOTBALL_LEAGUES = {
 }
 
 
+def check_apifootball_error(data: dict) -> None:
+    """Raise unless ``data`` ({"error": ..., "message": ...}) only says there are no games.
+
+    The code can't tell them apart: an unpaid account is a 404 too."""
+    message = str(data.get("message") or data)
+    if "no event found" not in message.lower():
+        raise SourceError(message)
+
+
 def parse_apifootball(content: bytes) -> pd.DataFrame:
     """Asked for with ``timezone=UTC``, so ``match_date`` and ``match_time`` are UTC."""
     data = _json(content)
-    if isinstance(data, dict):  # an error, or no games: {"error": ..., "message": ...}
-        if data.get("error") in (404, "404"):
-            return _frame([])
-        raise SourceError(f"apifootball.com said: {data.get('message') or data}")
+    if isinstance(data, dict):
+        check_apifootball_error(data)
+        return _frame([])
     rows = []
     for m in data:
         league = (m.get("league_name") or "").split(" - ")[0].strip()

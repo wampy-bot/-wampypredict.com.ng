@@ -195,6 +195,8 @@ def _daily(paths: Paths, fetcher: Fetcher, today: date, now: datetime | None = N
         else:
             print(f"  backup {report.name}: {report.games} games found, "
                   f"{report.new_names} team names learned")
+    if summary.cups_error:
+        print(f"  European cups: skipped ({summary.cups_error})")
     for failure in summary.failed:
         print(f"  did not load: {failure}")
     if summary.fixtures_error:
