@@ -10,7 +10,8 @@ from fpred.sources.backups import (
     SOURCES, WithBackups, add_missing, learn_aliases, parse_apifootball, parse_fdorg,
     parse_openligadb, parse_sportapi, refresh, stored_backups, translate,
 )
-from fpred.sources.base import SourceCapabilities, SourceError
+from fpred.sources.base import OddsSource, SourceCapabilities, SourceError
+from fpred.sources.football_data_uk import FootballDataUK
 from fpred.sources.raw_store import RawStore
 
 NOW = datetime(2026, 12, 1, 7, 0, tzinfo=timezone.utc)
@@ -199,3 +200,8 @@ def test_pages_see_backup_games_and_still_get_odds_from_the_main_source(tmp_path
         "Barnsley"]
     with pytest.raises(SourceError):
         WithBackups(Primary(fail=True), RawStore(tmp_path / "empty")).fetch_fixtures("E2")
+
+
+def test_the_daily_job_still_sees_an_odds_source(tmp_path) -> None:
+    raw = RawStore(tmp_path)
+    assert isinstance(WithBackups(FootballDataUK(raw), raw), OddsSource)

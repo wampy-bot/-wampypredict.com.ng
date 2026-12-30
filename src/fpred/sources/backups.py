@@ -461,6 +461,10 @@ class WithBackups:
     def __getattr__(self, name: str):
         return getattr(self._primary, name)
 
+    def fetch_odds(self, competition: str, season_start: int) -> pd.DataFrame:
+        # spelled out: isinstance(source, OddsSource) does not look through __getattr__
+        return self._primary.fetch_odds(competition, season_start)
+
     def refresh_backups(self, conn: sqlite3.Connection, today: date,
                         now: datetime) -> list[SourceReport]:
         """The daily job's call, after results are loaded (they teach the team names)."""
