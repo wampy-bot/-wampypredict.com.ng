@@ -13,17 +13,6 @@
 <a class="back" href="/">‹ Games</a>
 <h1><a href="{{ team_path(m.competition, p.home) }}">{{ p.home }}</a> v <a href="{{ team_path(m.competition, p.away) }}">{{ p.away }}</a></h1>
 <p class="sub">{{ league }} · {{ day }}{% if time %}, {{ time }}{% endif %}</p>
-<div class="stars">
-  {% for team in (p.home, p.away) %}
-  <form method="post" action="/favourite">
-    <input type="hidden" name="team" value="{{ team }}">
-    <input type="hidden" name="on" value="{{ 0 if team in starred else 1 }}">
-    <input type="hidden" name="next" value="{{ here }}">
-    <button class="quiet" type="submit" aria-pressed="{{ 'true' if team in starred else 'false' }}"
-            title="Favourite teams are shown first">{{ "★" if team in starred else "☆" }} {{ team }}</button>
-  </form>
-  {% endfor %}
-</div>
 {% if p.little_data %}
 <p class="note">Little data for {{ p.little_data|join(" and ") }} (fewer than 10 matches stored,
   usually a newly promoted team). These chances are rougher than usual.</p>
@@ -41,30 +30,56 @@
 </nav>
 
 <div class="panel p-preview">
-<section class="card">
-  <h3>Our pick</h3>
+{% set result = p.cards[0] %}
+<section class="hero">
+  <h2>Our pick</h2>
   {% if pick %}
-  <p class="big">{{ pick.chance|percent }}</p>
-  <p class="what">{{ pick.label }}</p>
+  <div class="count">
+    <span class="n">{{ pick.chance|percent }}</span>
+    <div>
+      <div class="t">{{ pick.label }}</div>
+      <div class="s">Fair odds {{ pick.chance|fair_odds }}{% if pick.verdict != BEATS %} · {{ pick.verdict }}{% endif %}</div>
+    </div>
+  </div>
   {% endif %}
-  {% set result = p.cards[0] %}
   {% if result.title == "Match result" and result.lines|length >= 3 %}
   <div class="bar" aria-hidden="true">
     <span class="h" style="flex: {{ (result.lines[0].chance * 1000)|round|int }}"></span>
     <span class="d" style="flex: {{ (result.lines[1].chance * 1000)|round|int }}"></span>
     <span class="a" style="flex: {{ (result.lines[2].chance * 1000)|round|int }}"></span>
   </div>
-  <p class="sub">{{ result.lines[0].label }} {{ result.lines[0].chance|percent }} · {{ result.lines[1].label }} {{ result.lines[1].chance|percent }} · {{ result.lines[2].label }} {{ result.lines[2].chance|percent }}.
-    Match result is labelled “{{ result.lines[0].verdict }}”.</p>
+  <p class="sub">{{ result.lines[0].label }} {{ result.lines[0].chance|percent }} · {{ result.lines[1].label }} {{ result.lines[1].chance|percent }} · {{ result.lines[2].label }} {{ result.lines[2].chance|percent }}</p>
   {% endif %}
-  <h3>Key facts</h3>
-  <ul class="why">
-    {% for reason in result.why %}<li>{{ reason }}</li>{% endfor %}
-    {% for card in p.cards if card.title == "Most likely scores" and card.lines %}
-    <li>Likeliest score: {{ card.lines[0].label }} ({{ card.lines[0].chance|percent }}).</li>
-    {% endfor %}
-  </ul>
-  <p class="sub">A chance, not a promise. Every market is on the Projections tab.</p>
+  {% if result.why %}<p>{{ result.why[-1] }}</p>{% endif %}
+  {% if pick and pick.key in on_slip %}
+  <p class="onslip">On your slip</p>
+  {% elif pick and not started %}
+  <form method="post" action="/slip/add">
+    {{ hidden_match("preview") }}
+    <input type="hidden" name="key" value="{{ pick.key }}">
+    <button type="submit">{{ icon("slip") }}Add to slip</button>
+  </form>
+  {% endif %}
+</section>
+<section class="card">
+  <h3>Goals</h3>
+  {% for keys in (("over_2.5", "under_2.5"), ("btts_yes", "btts_no")) %}
+  {% for line in (lines|selectattr("key", "in", keys)|sort(attribute="chance", reverse=true))[:1] %}
+  <div class="line">
+    <span class="what">{{ line.label }}</span>
+    <span class="chance">{{ line.chance|percent }}</span>
+    <span class="badge{% if line.verdict == BEATS %} ok{% endif %}">{{ line.verdict }}</span>
+    <span class="odds">fair odds {{ line.chance|fair_odds }}</span>
+  </div>
+  {% endfor %}
+  {% endfor %}
+  {% for card in p.cards if card.title == "Most likely scores" and card.lines %}
+  <div class="line">
+    <span class="what">Likeliest score: {{ card.lines[0].label }}</span>
+    <span class="chance">{{ card.lines[0].chance|percent }}</span>
+  </div>
+  {% endfor %}
+  <p class="sub">Chances, not promises. Every market is on the Projections tab.</p>
 </section>
 {% if forms %}
 <section class="card">
@@ -300,5 +315,16 @@
 </section>
 {% endif %}
 </div><!-- end panel -->
+</div>
+<div class="stars">
+  {% for team in (p.home, p.away) %}
+  <form method="post" action="/favourite">
+    <input type="hidden" name="team" value="{{ team }}">
+    <input type="hidden" name="on" value="{{ 0 if team in starred else 1 }}">
+    <input type="hidden" name="next" value="{{ here }}">
+    <button class="quiet" type="submit" aria-pressed="{{ 'true' if team in starred else 'false' }}"
+            title="Favourite teams are shown first">{{ "★" if team in starred else "☆" }} {{ team }}</button>
+  </form>
+  {% endfor %}
 </div>
 {% endblock %}

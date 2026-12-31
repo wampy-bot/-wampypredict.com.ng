@@ -39,6 +39,7 @@ def test_preview_has_our_pick_form_head_to_head_and_the_referee(tmp_path, footba
                      referees=lambda: named).get(MATCH).text
     preview = panel(html, "preview")
     assert "Our pick" in preview and "home label" in preview and "50%" in preview
+    assert "Fair odds 2.00" in preview and 'name="key" value="home"' in preview
     assert len(re.findall(r'class="fbox [wdl]"', preview)) == 10
     assert "Referee: A Ref" in preview
     assert "a reason" in preview                                # the key facts behind it
