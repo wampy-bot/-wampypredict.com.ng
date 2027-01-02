@@ -33,6 +33,7 @@ LOOKUPS_A_DAY = 250                 # the same plan; every game asked about cost
 LOOKUPS_EACH = 60                   # so one visitor tapping again and again can't use them all
 MAX_GAMES = 20
 TRY_LATER = "The code service didn't answer. Try again in a few minutes, or copy the slip as text."
+USED_UP = "Booking codes are finished for now. Try again later, or copy the slip as text."
 _GOALS = "football:full:goals:"
 _FIXED = {
     "home": ("result_3way:any", "home"), "draw": ("result_3way:any", "draw"),
@@ -138,7 +139,8 @@ class Booker:
             except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
                 detail = exc.read()[:300] if isinstance(exc, urllib.error.HTTPError) else ""
                 log.warning("no booking code: %r %s", exc, detail)
-                raise BookingError(TRY_LATER) from exc
+                used_up = getattr(exc, "code", None) in (402, 403, 429)     # the plan's own limits
+                raise BookingError(USED_UP if used_up else TRY_LATER) from exc
             with self._db() as conn:
                 conn.execute("INSERT OR REPLACE INTO booking_codes VALUES (?, ?, ?, ?, ?)",
                              (self._slip_id(picks), booked.code, booked.odds, who, day))

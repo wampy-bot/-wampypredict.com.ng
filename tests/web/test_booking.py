@@ -1,6 +1,8 @@
 """Each visitor's own slip, and the button that turns a slip into a booking code."""
 
 import re
+from io import BytesIO
+from urllib.error import HTTPError
 
 import pytest
 
@@ -148,6 +150,14 @@ def test_a_service_that_is_down_gives_a_plain_message(tmp_path) -> None:
     add(client)
     response = client.post("/slip/code")
     assert response.status_code == 200 and "didn't answer" in response.text.replace("&#39;", "'")
+
+
+@pytest.mark.parametrize("status, words", [(403, "finished for now"), (429, "finished for now"),
+                                           (500, "answer. Try again in a few minutes")])
+def test_a_plan_that_is_used_up_is_said_plainly(tmp_path, status, words) -> None:
+    client = app_with(tmp_path, Service(error=HTTPError("", status, "", None, BytesIO(b"{}"))))
+    add(client)
+    assert words in client.post("/slip/code").text
 
 
 def test_the_daily_limits(tmp_path) -> None:
