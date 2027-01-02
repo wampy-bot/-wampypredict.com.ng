@@ -100,7 +100,7 @@
   {% else %}
   {% if code_error %}<p class="note" role="alert">{{ code_error }}</p>{% endif %}
   <p class="sub">Turn this slip into a {{ site }} code. It can take up to a minute.</p>
-  <form method="post" action="/slip/code"
+  <form method="post" action="/slip/code#code"
         onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Making your code…'">
     <button type="submit">Get booking code</button>
   </form>

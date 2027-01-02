@@ -4,7 +4,8 @@ import re
 
 import pytest
 
-from fpred.booking import CODES_A_DAY, CODES_EACH, market_of, same_team
+from fpred.booking import (CODES_A_DAY, CODES_EACH, LOOKUPS_EACH, _is_what_we_asked, market_of,
+                           same_team)
 from fpred.db.owner import connect_owner, load_filters, picks, typed_odds
 from fpred.slip import Filters
 from tests.web.test_app import logged_in
@@ -119,7 +120,8 @@ def test_a_game_spelled_differently_is_used_only_when_it_is_certain(tmp_path, ca
 @pytest.mark.parametrize("wrong", [
     {"status": "market_missing"}, {"bookable": False},
     {"market": {"key": "football:full:goals:double_chance:any", "line": ""}},
-    {"outcome": {"canonical": "away"}}, {"event": {"kickoff": "2026-06-03T19:00:00Z"}}])
+    {"outcome": {"canonical": "away"}}, {"event": {"kickoff": "2026-06-03T19:00:00Z"}},
+    {"event": {}}])
 def test_a_selection_that_is_not_found_exactly_is_named_and_costs_nothing(tmp_path, wrong) -> None:
     service = Service(lambda want, answer: {**answer, **wrong} if want["home_team"] == "T19"
                       else answer)
@@ -167,6 +169,35 @@ def test_the_daily_limits(tmp_path) -> None:
     assert service.booked() == CODES_EACH
 
 
+def test_tapping_again_and_again_on_a_slip_that_is_not_found_stops_asking(tmp_path) -> None:
+    service = Service(lambda want, answer: {"status": "not_found"})
+    owner = app_with(tmp_path, service)
+    code = make_pass(owner)
+    guest = as_tester(owner, code)
+    add(guest)
+    conn = connect_owner(tmp_path / "owner.db")
+    conn.execute("INSERT INTO booking_lookups VALUES (?, '2026-06-01', ?)",
+                 (guest.cookies["fpred_visitor"], LOOKUPS_EACH - 1))
+    conn.commit()
+    assert "Not found on SportyBet" in guest.post("/slip/code").text
+    assert "tried many times" in guest.post("/slip/code").text and len(service.calls) == 1
+    other = as_tester(owner, code)
+    add(other)
+    assert "Not found on SportyBet" in other.post("/slip/code").text
+
+
+def test_a_real_answer_from_the_service_is_understood() -> None:
+    answer = {"index": 0, "requested": "Man City vs Tottenham", "status": "resolved", "event": {
+        "id": "sr:match:72221570", "home": "Man City", "away": "Tottenham",
+        "league": "Premier League", "kickoff": "2027-01-03T16:30:00+00:00"}, "market": {
+        "key": "football:full:goals:total:any", "display": "Over/Under", "line": "2.5"},
+        "outcome": {"canonical": "over", "odds": "1.59"}, "confidence": "exact", "bookable": True}
+    want = {"kickoff": "2027-01-03T16:30:00Z", "key": "football:full:goals:total:any",
+            "outcome": "over", "line": "2.5"}
+    assert _is_what_we_asked(want, answer)
+    assert not _is_what_we_asked({**want, "line": "3.5"}, answer)
+
+
 def test_no_button_without_the_service(tmp_path) -> None:
     client = logged_in(owner_db=tmp_path / "owner.db")
     add(client)
@@ -189,4 +220,7 @@ def test_team_names_spelled_differently() -> None:
                          ("For Sittard", "Fortuna Sittard"), ("Inter", "Internazionale Milano"),
                          ("Man City", "Manchester City")):
         assert same_team(ours, theirs)
-    assert not same_team("Chelsea", "Arsenal")
+    for ours, theirs in (("Chelsea", "Arsenal"), ("Man City", "Manchester United"),
+                         ("Real Madrid", "Real Sociedad"), ("Sheffield Weds", "Sheffield United"),
+                         ("Ath Madrid", "Athletic Bilbao")):
+        assert not same_team(ours, theirs)

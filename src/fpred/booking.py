@@ -29,6 +29,8 @@ SITE, SITE_NAME = "sportybet", "SportyBet"
 TIMEOUT = 40                        # seconds for one call
 CODES_A_DAY = 14                    # the Starter plan's 28 credits a day, at 2 a code
 CODES_EACH = 3                      # new codes one visitor can make in a day
+LOOKUPS_A_DAY = 250                 # the same plan; every game asked about costs one, found or not
+LOOKUPS_EACH = 60                   # so one visitor tapping again and again can't use them all
 MAX_GAMES = 20
 TRY_LATER = "The code service didn't answer. Try again in a few minutes, or copy the slip as text."
 _GOALS = "football:full:goals:"
@@ -72,8 +74,10 @@ def _words(name: str) -> list[str]:
 
 
 def same_team(ours: str, theirs: str) -> bool:
-    """A word of one name starts a word of the other ("Ath Bilbao", "Athletic Bilbao")."""
-    return any(a.startswith(b) or b.startswith(a) for a in _words(ours) for b in _words(theirs))
+    """Every word of our name starts, or is started by, a word of theirs ("Ath Bilbao", "Athletic
+    Bilbao"), so sharing only "Man", "Real" or "Sheffield" is not enough."""
+    return bool(_words(ours)) and all(
+        any(a.startswith(b) or b.startswith(a) for b in _words(theirs)) for a in _words(ours))
 
 
 def _moment(text: object) -> datetime | None:
@@ -130,7 +134,7 @@ class Booker:
             asked = self._wanted(picks, kickoffs)
             self._check_limits(who, day)
             try:
-                booked = self._book(picks, kickoffs, asked)
+                booked = self._book(picks, kickoffs, asked, who, day)
             except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
                 detail = exc.read()[:300] if isinstance(exc, urllib.error.HTTPError) else ""
                 log.warning("no booking code: %r %s", exc, detail)
@@ -166,16 +170,22 @@ class Booker:
         with self._db() as conn:
             today = [r["who"] for r in conn.execute(
                 "SELECT who FROM booking_codes WHERE made_on = ?", (day,))]
+            used, by_all = conn.execute(
+                "SELECT COALESCE(SUM(CASE WHEN who = ? THEN games END), 0), COALESCE(SUM(games), 0) "
+                "FROM booking_lookups WHERE made_on = ?", (who, day)).fetchone()
         if who and today.count(who) >= CODES_EACH:
             raise BookingError(f"You have made {CODES_EACH} codes today. Come back tomorrow for "
                                "more, or copy the slip as text.")
-        if len(today) >= CODES_A_DAY:
+        if who and used >= LOOKUPS_EACH:
+            raise BookingError("You have tried many times today. Come back tomorrow, or copy the "
+                               "slip as text.")
+        if len(today) >= CODES_A_DAY or by_all >= LOOKUPS_A_DAY:
             raise BookingError("Today's booking codes are finished. Come back tomorrow, or copy "
                                "the slip as text.")
 
     def _book(self, picks: Sequence[Pick], kickoffs: Sequence[str | None],
-              asked: list[dict]) -> Booked:
-        plan = self._resolve(asked)
+              asked: list[dict], who: str, day: str) -> Booked:
+        plan = self._resolve(asked, who, day)
         loose = False
         for n, answer in enumerate(plan["picks"]):
             if answer["status"] == "ambiguous":
@@ -185,7 +195,7 @@ class Booker:
                                     away_team=game["away"])
                     loose = True
         if loose:
-            plan = self._resolve(asked)
+            plan = self._resolve(asked, who, day)
         missing = [p for p, want, answer in zip(picks, asked, plan["picks"], strict=True)
                    if not _is_what_we_asked(want, answer)]
         if missing:
@@ -198,7 +208,10 @@ class Booker:
             raise BookingError(TRY_LATER)
         return Booked(str(made["code"]), str(made.get("total_odds") or ""))
 
-    def _resolve(self, asked: list[dict]) -> dict:
+    def _resolve(self, asked: list[dict], who: str, day: str) -> dict:
+        with self._db() as conn:
+            conn.execute("INSERT INTO booking_lookups VALUES (?, ?, ?)", (who, day, len(asked)))
+            conn.commit()
         body = {"bookmaker": SITE, "picks": asked, "strict": True, "accept_odds_change": True,
                 "detail": "agent"}
         once = hashlib.sha256((json.dumps(body) + datetime.now().isoformat()).encode()).hexdigest()
@@ -216,4 +229,4 @@ def _is_what_we_asked(want: dict, answer: dict) -> bool:
     return (answer["market"]["key"] == want["key"]
             and answer["outcome"]["canonical"] == want["outcome"]
             and str(answer["market"].get("line") or "") == want.get("line", "")
-            and (start is None or theirs is None or start.date() == theirs.date()))
+            and start is not None and theirs is not None and start.date() == theirs.date())
