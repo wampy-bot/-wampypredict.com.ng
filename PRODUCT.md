@@ -59,7 +59,7 @@ one shows its track record.
   doesn't list them.
 - Access: one fixed owner PIN; 8-digit tester passes for 1 hour to 12 weeks. Each visitor has a slip
   of their own; everything else is read-only.
-- Booking codes for SportyBet through managebetcodes.app, an unofficial paid service (owner,
+- Booking codes (SportyBet tested; Bet9ja, 1xBet, Betpawa, BetKing offered) through managebetcodes.app, an unofficial paid service (owner,
   2027-01-02). Never guess a game or market. No bet placing or account access.
 - Pages are self-contained: no external fonts, images, scripts or styles (about 15-35 KB a page,
   a match page about 100 KB).
