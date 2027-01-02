@@ -7,7 +7,7 @@ from fpred.config import get_paths
 from fpred.daily import run_daily
 from fpred.db.connection import connect, init_db
 from fpred.db.matches import upsert_matches
-from fpred.db.owner import connect_owner, frozen, get_setting
+from fpred.db.owner import add_pick, connect_owner, frozen, get_setting, picks
 from fpred.sources.base import SourceCapabilities, SourceError
 from tests.synthetic import add_stats, simulate_league
 
@@ -74,6 +74,15 @@ def test_daily_catches_up_on_results_and_freezes_the_week(paths, league) -> None
     assert matches == {("T19", "T00"), ("T05", "T06")}
     assert {r["issued_on"] for r in frozen(conn)} == {"2026-06-01"}
     assert get_setting(conn, "daily_last_run") == "2026-06-01T07:00:00Z"
+    conn.close()
+
+
+def test_picks_from_earlier_days_leave_the_slip_even_without_fixtures(paths, league) -> None:
+    conn = connect_owner(paths.owner_db)
+    for day in ("2026-05-31", "2026-06-01", "2026-06-07"):
+        add_pick(conn, "E0", day, None, "T01", "T02", "home", "T01 win")
+    run_daily(paths, FakeSource(league, fixtures=SourceError("site is down")), TODAY, NOW)
+    assert [r["match_date"] for r in picks(conn)] == ["2026-06-01", "2026-06-07"]
     conn.close()
 
 

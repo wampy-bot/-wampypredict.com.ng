@@ -123,6 +123,12 @@ def remove_pick(conn: sqlite3.Connection, item_id: int) -> None:
     conn.commit()
 
 
+def drop_old_picks(conn: sqlite3.Connection, today: date) -> None:
+    """Take picks from earlier days off the slip; typed odds keep their own record."""
+    conn.execute("DELETE FROM slip_items WHERE match_date < ?", (today.isoformat(),))
+    conn.commit()
+
+
 def clear_picks(conn: sqlite3.Connection) -> None:
     conn.execute("DELETE FROM slip_items")
     conn.commit()

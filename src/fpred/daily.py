@@ -89,6 +89,7 @@ def run_daily(paths: Paths, source, today: date, now: datetime) -> DailySummary:
 
     owner = store.connect_owner(paths.owner_db)
     try:
+        store.drop_old_picks(owner, today)
         try:
             # always ask again: a new round may have been published since the last run
             table = source.fetch_fixtures(freeze_codes, max_age=timedelta(0))
