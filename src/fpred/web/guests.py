@@ -3,9 +3,10 @@
 The owner makes a pass on ``/guests`` for someone from the football community: an 8-digit code
 that works for as many hours, days or weeks as the owner chooses (one day if not chosen, at most
 12 weeks) from when it is made, or until the owner stops it. The tester types it
-in the PIN box and can open every page, but nothing they do is saved: the app turns away every
-POST from a tester except sending an idea (``TESTER_POSTS``), so the owner's slip, favourites,
-Forebet picks and report card stay the owner's.
+in the PIN box and can open every page. Many people can share one pass, so each browser gets a
+slip of its own: a small file named by a random cookie. The app turns away every other POST from
+a tester (see ``TESTER_POSTS``), so the owner's slip, favourites, Forebet picks and report card
+stay the owner's.
 
 Ideas (``/ideas``) remember who sent them and from which page. The owner reads them all and
 ticks them off; a tester sees only their own.
@@ -39,9 +40,13 @@ MAX_IDEA = 2000
 MAX_PAGE = 200
 MAX_IDEAS_PER_PASS = 30
 LIST_DAYS = 7                      # ended passes stay on the owner's list this long
-TESTER_POSTS = frozenset({"/login", "/ideas"})
-SAVING_OFF = ("A tester pass lets you look at everything, but saving is off, so the owner's "
-              "slip and records stay as they are. If something here should work differently, "
+SLIP_POSTS = frozenset({"/slip/add", "/slip/pin", "/slip/odds", "/slip/remove", "/slip/clear",
+                        "/slip/filters", "/slip/code", "/quick/save", "/builder/add",
+                        "/tools/join", "/tools/stake"})      # these touch only the visitor's own file
+TESTER_POSTS = frozenset({"/login", "/ideas"}) | SLIP_POSTS
+VISITOR_COOKIE = "fpred_visitor"
+SAVING_OFF = ("With a tester pass you can look at everything and build your own slip, but saving "
+              "is off here: these are the owner's records. If something should work differently, "
               "send it as an idea.")
 _STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
@@ -53,12 +58,18 @@ class Viewer:
     pass_id: int | None = None
     name: str = ""
     ends: str = ""                 # when the pass ends, in local time, for the banner
+    visitor: str = ""              # which browser this is; names the visitor's own slip file
 
 
 OWNER = Viewer(owner=True)
 
 # Who is looking and at which page, for the page frame (set once per request by the app).
 seen: ContextVar[tuple[Viewer | None, str]] = ContextVar("fpred_seen", default=(None, "/"))
+
+
+def visitor_id(cookie: str | None) -> str:
+    """The browser's own id, or a new one if the cookie isn't one we could have made."""
+    return cookie if re.fullmatch(r"[0-9a-f]{32}", cookie or "") else secrets.token_hex(16)
 
 
 def new_code() -> str:

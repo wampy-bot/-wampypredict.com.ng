@@ -1,0 +1,219 @@
+"""Betting-site booking codes for a slip, made by managebetcodes.app (a paid, unofficial service).
+
+A wrong code is a wrong bet, so nothing is guessed: a code is asked for only when every selection
+was found as exactly the game, market, outcome and line on the slip.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+import sqlite3
+import threading
+import unicodedata
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from datetime import datetime
+
+from fpred.slip import Pick
+
+log = logging.getLogger(__name__)
+
+API = "https://api.managebetcodes.app/v1/"
+SITE, SITE_NAME = "sportybet", "SportyBet"
+TIMEOUT = 40                        # seconds for one call
+CODES_A_DAY = 14                    # the Starter plan's 28 credits a day, at 2 a code
+CODES_EACH = 3                      # new codes one visitor can make in a day
+MAX_GAMES = 20
+TRY_LATER = "The code service didn't answer. Try again in a few minutes, or copy the slip as text."
+_GOALS = "football:full:goals:"
+_FIXED = {
+    "home": ("result_3way:any", "home"), "draw": ("result_3way:any", "draw"),
+    "away": ("result_3way:any", "away"), "1X": ("double_chance:any", "1X"),
+    "12": ("double_chance:any", "12"), "X2": ("double_chance:any", "2X"),
+    "btts_yes": ("btts:any", "yes"), "btts_no": ("btts:any", "no"),
+}
+_OTHER_SIDES = re.compile(r"\b(srl|women|w|u\d\d|ii|reserves?|b)\b")
+
+
+class BookingError(Exception):
+    """Why there is no code, in words for the page."""
+
+
+@dataclass(frozen=True)
+class Booked:
+    code: str
+    odds: str
+
+
+def market_of(key: str) -> tuple[str, str, str | None] | None:
+    """(market, outcome, line) in the service's names; None for a line we don't make codes for.
+    Handicaps, halves, cards and scores are left out until their meaning is checked."""
+    if key in _FIXED:
+        market, outcome = _FIXED[key]
+        return _GOALS + market, outcome, None
+    if found := re.fullmatch(r"(over|under)_(\d+\.5)", key):
+        return _GOALS + "total:any", found[1], found[2]
+    if found := re.fullmatch(r"(home|away)_over_0\.5", key):
+        return _GOALS + f"team_total:{found[1]}", "over", "0.5"
+    if found := re.fullmatch(r"corners_(over|under)_(\d+\.5)", key):
+        return "football:full:corners:total:any", found[1], found[2]
+    return None
+
+
+def _words(name: str) -> list[str]:
+    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    return [w for w in re.findall(r"[a-z]+", plain) if len(w) >= 3]
+
+
+def same_team(ours: str, theirs: str) -> bool:
+    """A word of one name starts a word of the other ("Ath Bilbao", "Athletic Bilbao")."""
+    return any(a.startswith(b) or b.startswith(a) for a in _words(ours) for b in _words(theirs))
+
+
+def _moment(text: object) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _the_game(pick: Pick, kickoff: str | None, candidates: Sequence[dict]) -> dict | None:
+    """The one suggested game with our kickoff and both our teams, or None."""
+    start = _moment(kickoff)
+    found = [c for c in candidates if start is not None and _moment(c.get("kickoff")) == start
+             and same_team(pick.home, c.get("home", "")) and same_team(pick.away, c.get("away", ""))
+             and not _OTHER_SIDES.search(f"{c.get('home')} {c.get('away')}".lower())]
+    return found[0] if len(found) == 1 else None
+
+
+def post_json(key: str) -> Callable[[str, dict, str], dict]:
+    def post(path: str, body: dict, once: str) -> dict:
+        request = urllib.request.Request(API + path, json.dumps(body).encode(), {
+            "X-API-Key": key, "Content-Type": "application/json", "Idempotency-Key": once,
+            "User-Agent": "python-client"})
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:
+            return json.load(answer)
+    return post
+
+
+class Booker:
+    """Makes codes, keeps each one for the same slip, and holds to the daily limits."""
+
+    def __init__(self, post: Callable[[str, dict, str], dict],
+                 db: Callable[[], AbstractContextManager[sqlite3.Connection]]) -> None:
+        self._post, self._db = post, db
+        self._one_at_a_time = threading.Lock()
+
+    @staticmethod
+    def _slip_id(picks: Sequence[Pick]) -> str:
+        return hashlib.sha256(json.dumps([SITE, *sorted((*p.match, p.key) for p in picks)])
+                              .encode()).hexdigest()
+
+    def made(self, picks: Sequence[Pick]) -> Booked | None:
+        """The code already made for exactly these selections."""
+        with self._db() as conn:
+            row = conn.execute("SELECT code, odds FROM booking_codes WHERE slip = ?",
+                               (self._slip_id(picks),)).fetchone()
+        return Booked(row["code"], row["odds"]) if row else None
+
+    def make(self, picks: Sequence[Pick], kickoffs: Sequence[str | None], who: str,
+             day: str) -> Booked:
+        with self._one_at_a_time:            # two taps at once must not pay twice
+            if (old := self.made(picks)) is not None:
+                return old
+            asked = self._wanted(picks, kickoffs)
+            self._check_limits(who, day)
+            try:
+                booked = self._book(picks, kickoffs, asked)
+            except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+                detail = exc.read()[:300] if isinstance(exc, urllib.error.HTTPError) else ""
+                log.warning("no booking code: %r %s", exc, detail)
+                raise BookingError(TRY_LATER) from exc
+            with self._db() as conn:
+                conn.execute("INSERT OR REPLACE INTO booking_codes VALUES (?, ?, ?, ?, ?)",
+                             (self._slip_id(picks), booked.code, booked.odds, who, day))
+                conn.commit()
+            return booked
+
+    def _wanted(self, picks: Sequence[Pick], kickoffs: Sequence[str | None]) -> list[dict]:
+        if not picks:
+            raise BookingError("Add a game to your slip first.")
+        if len(picks) > MAX_GAMES:
+            raise BookingError(f"A code can hold up to {MAX_GAMES} games. Take some off first.")
+        if len({p.match for p in picks}) < len(picks):
+            raise BookingError("Keep one selection from each match, then ask for the code again.")
+        asked, unknown = [], []
+        for pick, kickoff in zip(picks, kickoffs):
+            wanted = market_of(pick.key)
+            if wanted is None:
+                unknown.append(pick)
+                continue
+            market, outcome, line = wanted
+            asked.append({"home_team": pick.home, "away_team": pick.away, "kickoff": kickoff,
+                          "key": market, "outcome": outcome, **({"line": line} if line else {})})
+        if unknown:
+            raise BookingError("We can't make codes for this kind of bet yet: "
+                               + _names(unknown) + ". Take it off, or copy the slip as text.")
+        return asked
+
+    def _check_limits(self, who: str, day: str) -> None:
+        with self._db() as conn:
+            today = [r["who"] for r in conn.execute(
+                "SELECT who FROM booking_codes WHERE made_on = ?", (day,))]
+        if who and today.count(who) >= CODES_EACH:
+            raise BookingError(f"You have made {CODES_EACH} codes today. Come back tomorrow for "
+                               "more, or copy the slip as text.")
+        if len(today) >= CODES_A_DAY:
+            raise BookingError("Today's booking codes are finished. Come back tomorrow, or copy "
+                               "the slip as text.")
+
+    def _book(self, picks: Sequence[Pick], kickoffs: Sequence[str | None],
+              asked: list[dict]) -> Booked:
+        plan = self._resolve(asked)
+        loose = False
+        for n, answer in enumerate(plan["picks"]):
+            if answer["status"] == "ambiguous":
+                game = _the_game(picks[n], kickoffs[n], answer.get("candidates") or [])
+                if game is not None:
+                    asked[n].update(event_id=game["event_id"], home_team=game["home"],
+                                    away_team=game["away"])
+                    loose = True
+        if loose:
+            plan = self._resolve(asked)
+        missing = [p for p, want, answer in zip(picks, asked, plan["picks"], strict=True)
+                   if not _is_what_we_asked(want, answer)]
+        if missing:
+            raise BookingError(f"Not found on {SITE_NAME}: {_names(missing)}. Take it off and try "
+                               "again, or copy the slip as text.")
+        made = self._post("book", {"bookmaker": SITE, "plan_id": plan["plan_id"], "strict": True,
+                                   "accept_odds_change": True}, f"book-{plan['plan_id']}")
+        if not made.get("verified") or made.get("failures"):
+            log.warning("booking code not verified: %s", made)
+            raise BookingError(TRY_LATER)
+        return Booked(str(made["code"]), str(made.get("total_odds") or ""))
+
+    def _resolve(self, asked: list[dict]) -> dict:
+        body = {"bookmaker": SITE, "picks": asked, "strict": True, "accept_odds_change": True,
+                "detail": "agent"}
+        once = hashlib.sha256((json.dumps(body) + datetime.now().isoformat()).encode()).hexdigest()
+        return self._post("resolve", body, once)
+
+
+def _names(picks: Sequence[Pick]) -> str:
+    return "; ".join(f"{p.home} v {p.away}, {p.label}" for p in picks)
+
+
+def _is_what_we_asked(want: dict, answer: dict) -> bool:
+    if answer["status"] != "resolved" or not answer.get("bookable"):
+        return False
+    start, theirs = _moment(want["kickoff"]), _moment(answer["event"].get("kickoff"))
+    return (answer["market"]["key"] == want["key"]
+            and answer["outcome"]["canonical"] == want["outcome"]
+            and str(answer["market"].get("line") or "") == want.get("line", "")
+            and (start is None or theirs is None or start.date() == theirs.date()))

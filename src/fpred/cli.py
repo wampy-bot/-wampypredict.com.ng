@@ -14,6 +14,7 @@ import sqlite3
 from collections.abc import Callable
 from datetime import date, datetime, timezone
 
+from fpred.booking import post_json
 from fpred.config import Paths, get_paths, load_env
 from fpred.daily import run_daily
 from fpred.db.connection import connect, init_db
@@ -148,6 +149,7 @@ def _serve(paths: Paths, fetcher: Fetcher, server: Server, port: int,
         book_odds=lambda: source.fixture_odds(codes), football_db=paths.db,
         referees=lambda: source.fixture_referees(codes),
         heartbeat=paths.reports / HEARTBEAT_FILE,
+        booking=post_json(key) if (key := env.get("BOOKING_KEY", "").strip()) else None,
         today=(lambda: today) if today else date.today)
     address = _lan_address()
     print(f"On this PC:    http://localhost:{port}")

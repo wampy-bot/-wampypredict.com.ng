@@ -86,20 +86,20 @@ def test_the_owner_can_stop_a_pass_early(tmp_path) -> None:
     assert "stopped" in owner.get("/guests").text
 
 
-def test_testers_can_look_at_every_page_but_not_save_anything(tmp_path) -> None:
+def test_testers_can_look_at_every_page_but_not_touch_the_owners_records(tmp_path) -> None:
     owner, _ = owner_and_clock(tmp_path)
     guest = as_tester(owner, make_pass(owner))
     for path in ("/", "/slip", "/quick", "/tools", "/report", MATCH, "/tools/stake", "/leagues",
                  "/league/E0", "/top"):
         assert guest.get(path).status_code == 200, path
-    for path, form in (("/favourite", {"team": "T19", "on": "1"}),
-                       ("/slip/add", {"competition": "E0"}), ("/slip/clear", {}),
-                       ("/slip/filters", {}), ("/forebet", {}), ("/disagree", {}),
-                       ("/quick/save", {}), ("/tools/stake", {"bank": "500"}),
-                       ("/tools/join", {}), ("/builder/add", {})):
+    for path, form in (("/favourite", {"team": "T19", "on": "1"}), ("/forebet", {}),
+                       ("/disagree", {}), ("/ideas/done", {}), ("/guests/make", {}),
+                       ("/guests/stop", {})):
         response = guest.post(path, data=form)
         assert response.status_code == 403, path
-        assert "saving is off" in response.text, path
+        assert "saving is off" in " ".join(response.text.split()), path
+    guest.post("/tools/stake", data={"bank": "500"})             # their own bank, not the owner's
+    assert 'value="500' in guest.get("/tools/stake").text
     with sqlite3.connect(tmp_path / "owner.db") as conn:
         assert conn.execute("SELECT COUNT(*) FROM favourites").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM settings WHERE name = 'bank'").fetchone()[0] == 0

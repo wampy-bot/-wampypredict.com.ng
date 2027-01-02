@@ -460,8 +460,8 @@ nav.tabbar a[aria-current] { box-shadow: inset 0 4px 0 var(--red); }
 {% if dateline %}<div class="dateline"><div class="in"><span>{{ dateline.left }}</span><span>{{ dateline.right }}</span></div></div>{% endif %}
 <main>
 {% if viewer and not viewer.owner and slip_count is defined %}
-<p class="tester">Tester pass for {{ viewer.name }}, until {{ viewer.ends }}. Look around as much
-as you like; saving is off. <a href="/ideas?from={{ here|urlencode }}">Send an idea</a></p>
+<p class="tester">Tester pass for {{ viewer.name }}, until {{ viewer.ends }}. Your slip is your own:
+add games to it and nobody else sees it. <a href="/ideas?from={{ here|urlencode }}">Send an idea</a></p>
 {% endif %}
 {% if missed_run and not (viewer and not viewer.owner) %}
 <p class="tester">The {{ missed_run.due }} daily update has not run (last good run {{ missed_run.last }}).

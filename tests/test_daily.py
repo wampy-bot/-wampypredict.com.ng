@@ -1,3 +1,4 @@
+import os
 from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
@@ -84,6 +85,17 @@ def test_picks_from_earlier_days_leave_the_slip_even_without_fixtures(paths, lea
     run_daily(paths, FakeSource(league, fixtures=SourceError("site is down")), TODAY, NOW)
     assert [r["match_date"] for r in picks(conn)] == ["2026-06-01", "2026-06-07"]
     conn.close()
+
+
+def test_only_long_unused_visitor_slips_are_deleted(paths, league) -> None:
+    folder = paths.data / "visitors"
+    folder.mkdir()
+    for name, days in (("old", 31), ("recent", 29)):
+        (folder / f"{name}.db").touch()
+        stamp = (NOW - timedelta(days=days)).timestamp()
+        os.utime(folder / f"{name}.db", (stamp, stamp))
+    run_daily(paths, FakeSource(league, fixtures=SourceError("site is down")), TODAY, NOW)
+    assert [f.name for f in folder.iterdir()] == ["recent.db"]
 
 
 def test_running_twice_on_one_day_changes_nothing(paths, league) -> None:

@@ -90,6 +90,7 @@ def run_daily(paths: Paths, source, today: date, now: datetime) -> DailySummary:
     owner = store.connect_owner(paths.owner_db)
     try:
         store.drop_old_picks(owner, today)
+        _forget_visitors(paths, now)
         try:
             # always ask again: a new round may have been published since the last run
             table = source.fetch_fixtures(freeze_codes, max_age=timedelta(0))
@@ -109,6 +110,14 @@ def run_daily(paths: Paths, source, today: date, now: datetime) -> DailySummary:
     finally:
         owner.close()
     return summary
+
+
+def _forget_visitors(paths: Paths, now: datetime) -> None:
+    """Delete the slip files of visitors who have saved nothing for VISITOR_DAYS."""
+    oldest = (now - timedelta(days=store.VISITOR_DAYS)).timestamp()
+    for file in (paths.data / "visitors").glob("*.db"):
+        if file.stat().st_mtime < oldest:
+            file.unlink(missing_ok=True)
 
 
 def _freeze_week(paths: Paths, source, owner, table, codes: tuple[str, ...], today: date,

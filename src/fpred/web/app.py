@@ -16,6 +16,7 @@ import sqlite3
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,6 +30,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup, escape
 
+from fpred.booking import SITE_NAME, Booker, BookingError
 from fpred.db import owner as store
 from fpred.evaluate.report import BEATS, NOT_YET
 from fpred.heartbeat import last_good_run, missed_run
@@ -195,7 +197,8 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                book_odds: Callable[[], Mapping] = _no_odds,
                football_db: Path | None = None,
                referees: Callable[[], Mapping] = _no_odds,
-               heartbeat: Path | None = None) -> FastAPI:
+               heartbeat: Path | None = None,
+               booking: Callable[[str, dict, str], dict] | None = None) -> FastAPI:
     """One predictor per league code. ``fixtures`` returns upcoming matches
     (``FIXTURE_COLUMNS``); ``owner_db`` holds favourites, the slip, frozen predictions and what
     the owner typed; ``results(first, last)`` gives the stored results between two dates;
@@ -203,7 +206,8 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
     ``book_odds()`` gives bookmaker odds listed with the fixtures, by (league, date, home, away)
     then line key; ``football_db`` is the results database, for the analysis tools;
     ``heartbeat`` is the file each good daily run writes (the owner is warned when a due run is
-    missing); ``tz=None`` = the PC's zone.
+    missing); ``booking`` posts to the booking-code service (None: no codes); ``tz=None`` = the
+    PC's zone.
     """
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     env = Environment(loader=FileSystemLoader(_TEMPLATES), autoescape=select_autoescape(["html"]))
@@ -220,6 +224,28 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         finally:
             conn.close()
 
+    booker = Booker(booking, owner) if booking else None
+
+    def visitor_file(visitor: str) -> Path:
+        return owner_db.parent / "visitors" / f"{visitor}.db"
+
+    @contextmanager
+    def slip_db() -> Iterator[sqlite3.Connection]:
+        """The slip of whoever is looking: the owner's database, or the visitor's own file (an
+        empty one in memory until they save something)."""
+        viewer, _ = guests.seen.get()
+        if viewer is None or viewer.owner:
+            with owner() as conn:
+                yield conn
+            return
+        path = visitor_file(viewer.visitor)
+        conn = store.connect_owner(path if path.exists() else Path(":memory:"))
+        try:
+            store.drop_old_picks(conn, today())
+            yield conn
+        finally:
+            conn.close()
+
     def page(name: str, status: int = 200, **context: object) -> HTMLResponse:
         context.setdefault("nav", "games")
         context["viewer"], context["here"] = guests.seen.get()
@@ -228,8 +254,9 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
             context.setdefault("dateline", SimpleNamespace(
                 left=f"{day:%a} {day.day} {day:%b} {day:%Y}", right="Chances, not certainties"))
             with owner() as conn:
-                context["slip_count"] = len(store.picks(conn))
                 context["source_warnings"] = store.get_setting(conn, "source_warnings")
+            with slip_db() as conn:
+                context["slip_count"] = len(store.picks(conn))
             if heartbeat is not None:
                 last = last_good_run(heartbeat)
                 due = missed_run(last, now(), tz)
@@ -365,12 +392,22 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         """Note who is looking for the page frame, and turn away anything a tester tries to
         save (only an idea gets through)."""
         viewer = viewer_of(request)
+        if viewer is not None and not viewer.owner:
+            viewer = replace(viewer, visitor=guests.visitor_id(
+                request.cookies.get(guests.VISITOR_COOKIE)))
         query = request.url.query
         guests.seen.set((viewer, request.url.path + (f"?{query}" if query else "")))
         if (viewer is not None and not viewer.owner and request.method != "GET"
                 and request.url.path not in guests.TESTER_POSTS):
             return message(403, "Testers can't save", guests.SAVING_OFF)
-        return await call_next(request)
+        if viewer is None or viewer.owner:
+            return await call_next(request)
+        if request.method != "GET" and request.url.path in guests.SLIP_POSTS:
+            store.connect_owner(visitor_file(viewer.visitor)).close()    # their file, from now on
+        response = await call_next(request)
+        response.set_cookie(guests.VISITOR_COOKIE, viewer.visitor, httponly=True, samesite="lax",
+                            max_age=store.VISITOR_DAYS * 86400)
+        return response
 
     # --- home-screen icon (no PIN: the phone fetches these without the cookie) -----------
 
@@ -526,10 +563,6 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                 store.freeze(conn, competition, match_date, fixture["kickoff_utc"], prediction,
                              today(), now())
             starred = store.favourites(conn)
-            slip_rows = [r for r in store.picks(conn)
-                         if (r["competition"], r["home"], r["away"], r["match_date"])
-                         == (competition, home, away, match_date)]
-            on_slip = {r["key"] for r in slip_rows}
             this = (competition, match_date, home, away)
             disagreed = {r["key"] for r in store.disagrees(conn)
                          if (r["competition"], r["match_date"], r["home"], r["away"]) == this}
@@ -538,6 +571,11 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                            None)
             forebet_more = {r["market"]: r for r in store.forebet_picks(conn)
                             if (r["competition"], r["match_date"], r["home"], r["away"]) == this}
+        with slip_db() as conn:
+            slip_rows = [r for r in store.picks(conn)
+                         if (r["competition"], r["home"], r["away"], r["match_date"])
+                         == (competition, home, away, match_date)]
+        on_slip = {r["key"] for r in slip_rows}
         found = research.get(today()) if research is not None else None
         referee_name = referees().get((competition, match_date, home, away))
         referee = None
@@ -605,11 +643,8 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                 verdict=verdict, little_data=little, kicked_off=kicked))
         return picks
 
-    @app.get("/slip")
-    def slip_page(request: Request) -> Response:
-        if not signed_in(request):
-            return go("/login")
-        with owner() as conn:
+    def show_slip(status: int = 200, code_error: str | None = None) -> Response:
+        with slip_db() as conn:
             rows, filters = store.picks(conn), store.load_filters(conn)
         slip = sort_slip(todays_picks(rows), filters)
         kept = [p for p, _ in slip.kept]
@@ -620,10 +655,34 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         values: dict[int, Value] = {
             p.item_id: judge_value(p.chance, p.book_odds, p.verdict)
             for p in kept if p.book_odds is not None and p.chance is not None}
-        return page("slip.html", nav="slip", slip=slip, total=total, one_in=one_in,
+        return page("slip.html", status, nav="slip", slip=slip, can_book=booker is not None,
+                    booked=booker.made(kept) if booker and kept else None, site=SITE_NAME,
+                    code_error=code_error, total=total, one_in=one_in,
                     filters=filters, warnings=slip_warnings(total), likely_to_lose=LIKELY_TO_LOSE,
                     levels=LEVELS, book_total=math.prod(typed) if typed else None,
                     book_complete=len(typed) == len(kept), values=values)
+
+    @app.get("/slip")
+    def slip_page(request: Request) -> Response:
+        return show_slip() if signed_in(request) else go("/login")
+
+    @app.post("/slip/code")
+    def slip_code(request: Request) -> Response:      # not async: it waits for another site
+        if not signed_in(request):
+            return go("/login")
+        if booker is None:
+            return message(404, "Slip", "Booking codes are not switched on.")
+        with slip_db() as conn:
+            rows, filters = store.picks(conn), store.load_filters(conn)
+        kept = [p for p, _ in sort_slip(todays_picks(rows), filters).kept]
+        kickoffs = {r["item_id"]: r["kickoff_utc"] for r in rows}
+        viewer, _ = guests.seen.get()
+        try:
+            booker.make(kept, [kickoffs[p.item_id] for p in kept],
+                        viewer.visitor if viewer else "", today().isoformat())
+        except BookingError as exc:
+            return show_slip(200, str(exc))
+        return go("/slip#code")
 
     @app.post("/slip/add")
     async def slip_add(request: Request) -> Response:
@@ -646,7 +705,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
             return message(503, "Slip", f"No prediction yet: {exc}")
         if line is None:
             return message(404, "Slip", "That line is not on the match page.")
-        with owner() as conn:
+        with slip_db() as conn:
             store.add_pick(conn, competition, match_date, fixture["kickoff_utc"], home, away,
                            key, line.label)
         return go(_local_path(form.get("next"),
@@ -657,7 +716,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         if not signed_in(request):
             return go("/login")
         form = await form_of(request)
-        with owner() as conn:
+        with slip_db() as conn:
             action(conn, form)
         return go(_local_path(form.get("next"), "/slip"))
 
@@ -834,7 +893,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
             last_run=last.astimezone(tz).strftime("%A %d %B, %H:%M") if last else None)
 
     extra.add_routes(app, SimpleNamespace(
-        page=page, signed_in=signed_in, go=go, message=message, week=week, owner=owner,
+        page=page, signed_in=signed_in, go=go, message=message, week=week, slip_db=slip_db,
         select_day=select_day, find_fixture=find_fixture, todays_picks=todays_picks,
         line_of=line_of, predictors=predictors, today=today, now=now, book_odds=book_odds,
         football_db=football_db, match_path=_match_path, no_fixtures=_NO_FIXTURES))

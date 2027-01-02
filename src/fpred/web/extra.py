@@ -77,7 +77,7 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
         return ctx.predictors[pick.competition].grid(pick.home, pick.away, ctx.today())
 
     def kept_picks() -> list[Pick]:
-        with ctx.owner() as conn:
+        with ctx.slip_db() as conn:
             rows, filters = store.picks(conn), store.load_filters(conn)
         return [p for p, _ in sort_slip(ctx.todays_picks(rows), filters).kept]
 
@@ -137,7 +137,7 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
                         odds.get(line.key)))
         bankers = []
         if choice["style"] == "bankers":
-            with ctx.owner() as conn:
+            with ctx.slip_db() as conn:
                 pinned = [r for r in store.picks(conn) if r["pinned"]]
             for p, row in zip(ctx.todays_picks(pinned), pinned):
                 if p.chance is not None and not p.kicked_off and p.match in open_matches:
@@ -183,7 +183,7 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
         choice = quick_choices(lambda name: form.get(name, [""])[0],
                                lambda name: form.get(name, []), rows)
         built = build_quick(choice, form.get("tested", [""])[0] == "1")
-        with ctx.owner() as conn:
+        with ctx.slip_db() as conn:
             for c in built["slip"].picks:
                 store.add_pick(conn, c.competition, c.match_date, c.kickoff_utc, c.home, c.away,
                                c.key, c.label)
@@ -233,7 +233,7 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
         open_rows = [r for r in rows if not r["started"]]
         found, unknown = match_slip_text(text, open_rows)
         matched = 0
-        with ctx.owner() as conn:
+        with ctx.slip_db() as conn:
             before = len(store.picks(conn))
             for fixture, label in found:
                 code, home, away = (fixture["competition"], fixture["home_team"],
@@ -286,7 +286,7 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
     def stake_page(request: Request) -> Response:
         if not ctx.signed_in(request):
             return go("/login")
-        with ctx.owner() as conn:
+        with ctx.slip_db() as conn:
             bank = calc.parse_number(store.get_setting(conn, "bank") or "")
         lines = [(p, calc.kelly_stake(bank, p.chance, p.book_odds, p.verdict))
                  for p in kept_picks() if p.book_odds is not None and p.chance is not None]
@@ -298,7 +298,7 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
         if not ctx.signed_in(request):
             return go("/login")
         bank = calc.parse_number((await lists_of(request)).get("bank", [""])[0])
-        with ctx.owner() as conn:
+        with ctx.slip_db() as conn:
             store.set_setting(conn, "bank", f"{bank:g}" if bank and bank > 0 else "")
         return go("/tools/stake")
 
@@ -382,7 +382,7 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
             return message(404, "Same-match builder", _CLOSED)
         fixture, prediction = found
         wanted = set(form.get("key", []))
-        with ctx.owner() as conn:
+        with ctx.slip_db() as conn:
             for card in prediction.cards:
                 for line in card.lines:
                     if line.key in wanted:

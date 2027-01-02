@@ -64,7 +64,11 @@ CREATE TABLE IF NOT EXISTS ideas (
   idea_id INTEGER PRIMARY KEY, written_utc TEXT NOT NULL, pass_id INTEGER,
   who TEXT NOT NULL, page TEXT NOT NULL, text TEXT NOT NULL,
   done INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS booking_codes (
+  slip TEXT PRIMARY KEY, code TEXT NOT NULL, odds TEXT NOT NULL, who TEXT NOT NULL,
+  made_on TEXT NOT NULL);
 """
+VISITOR_DAYS = 30     # a visitor's slip file is deleted after this long without a change
 _STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
 

@@ -57,8 +57,10 @@ one shows its track record.
   it is frozen.
 - 22 leagues configured; F2, SC1, SC2 and SC3 get no predictions because the fixtures source
   doesn't list them.
-- Access: one fixed owner PIN; 8-digit tester passes valid 24 hours, read-only.
-- No bookmaker booking codes, bet placing or account access.
+- Access: one fixed owner PIN; 8-digit tester passes for 1 hour to 12 weeks. Each visitor has a slip
+  of their own; everything else is read-only.
+- Booking codes for SportyBet through managebetcodes.app, an unofficial paid service (owner,
+  2027-01-02). Never guess a game or market. No bet placing or account access.
 - Pages are self-contained: no external fonts, images, scripts or styles (about 15-35 KB a page,
   a match page about 100 KB).
 - Light and dark, following the phone's setting.
