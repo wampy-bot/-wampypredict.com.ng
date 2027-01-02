@@ -48,6 +48,17 @@
       onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Making your code…'">
   <input type="hidden" name="day" value="{{ tab.id }}">
   <input type="hidden" name="odds" value="{{ odds }}">
+  <section class="card"{% if not booked %} id="code"{% endif %}>
+    {% if error %}<p class="note" role="alert">{{ error }}</p>{% endif %}
+    {% if note %}<p class="note">{{ note }}</p>{% endif %}
+    {% if odds and count and not booked and not error %}<p class="sub">We ticked {{ count }} {{ "game" if count == 1 else "games" }} for about {{ odds }} odds: {{ chance|percent }} chance that {{ "it wins" if count == 1 else "all of them win" }}. Change any tick you like.</p>{% endif %}
+    <h3>Betting site</h3>
+    <div class="picks">
+      {% for id, name in sites.items() %}
+      <label><input type="radio" name="site" value="{{ id }}"{% if id == site %} checked{% endif %}>{{ name }}</label>
+      {% endfor %}
+    </div>
+  </section>
   {% if slip %}
   <h2>On your slip</h2>
   {% for c in slip %}{{ choice(c) }}{% endfor %}
@@ -59,18 +70,7 @@
   {% for c in best %}{{ choice(c) }}{% else %}
   <p class="card">No more tested picks here. Choose another day above.</p>
   {% endfor %}
-  <section class="card"{% if not booked %} id="code"{% endif %}>
-    <h3>Betting site</h3>
-    <div class="picks">
-      {% for id, name in sites.items() %}
-      <label><input type="radio" name="site" value="{{ id }}"{% if id == site %} checked{% endif %}>{{ name }}</label>
-      {% endfor %}
-    </div>
-    {% if error %}<p class="note" role="alert">{{ error }}</p>{% endif %}
-    {% if note %}<p class="note">{{ note }}</p>{% endif %}
-    {% if odds and count and not booked and not error %}<p class="sub">We ticked {{ count }} {{ "game" if count == 1 else "games" }} for about {{ odds }} odds: {{ chance|percent }} chance that {{ "it wins" if count == 1 else "all of them win" }}. Change any tick you like.</p>{% endif %}
-    <p class="sub">Every game you add makes the slip more likely to lose. A code can take up to a minute.</p>
-    <button type="submit">Get booking code</button>
-  </section>
+  <p class="sub">Every game you add makes the slip more likely to lose.</p>
+  <p style="position: sticky; bottom: 70px"><button type="submit" style="width: 100%">Get booking code</button></p>
 </form>
 {% endblock %}

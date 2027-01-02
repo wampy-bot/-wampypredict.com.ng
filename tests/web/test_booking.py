@@ -172,12 +172,12 @@ def test_the_page_offers_picks_and_ticks_enough_for_the_odds_asked_for(tmp_path)
     client = app_with(tmp_path, Service(), predictor=FakePredictor(verdict=BEATS))
     html = client.get("/code?day=week").text
     offered = re.findall(r'name="pick" value="([^"]+)"', html)
-    assert offered and " checked" not in html[html.index("Strongest picks"):html.index("Betting")]
+    assert offered and " checked" not in html[html.index("Strongest picks"):]
     html = client.get("/code?day=week&odds=2").text
     ticked = re.findall(r'name="pick" value="([^"]+)" checked', html)
     assert ticked == offered[:len(ticked)] and f"We ticked {len(ticked)} game" in html
     assert code_on(get_code(client, *ticked).text) == "ABC001"
-    assert "only reach about" in client.get("/code?day=week&odds=20").text
+    assert "only reach about" in client.get("/code?day=today&odds=20").text
 
 
 class WithShots(FakePredictor):
