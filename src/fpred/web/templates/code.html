@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Booking code{% endblock %}
+{% macro choice(c) %}
+<label class="card fixture">
+  <input type="checkbox" name="pick" value="{{ tick_id(c) }}"{% if tick_id(c) in ticks %} checked{% endif %}>
+  <span class="teams">{{ c.label }}
+    <span class="league">{{ flag(c.competition) }} {{ c.home }} v {{ c.away }} · {{ c.match_date|short_date }}{% if times.get(c.match) %}, {{ times[c.match] }}{% endif %} · {% if c.odds %}odds about {{ "%.2f"|format(c.odds) }}{% else %}fair odds {{ c.chance|fair_odds }}{% endif %}</span></span>
+  <span class="badge pick">{{ c.chance|percent }}</span>
+</label>
+{% endmacro %}
+{% block body %}
+<h1>Booking code</h1>
+{% if booked %}
+<section class="card" id="code">
+  <h3>Your {{ sites[site] }} code</h3>
+  <p><code class="pass" id="bookcode">{{ booked.code }}</code></p>
+  <p class="sub">{{ count }} {{ "game" if count == 1 else "games" }}{% if booked.odds %}, odds {{ booked.odds }} when it was made{% endif %}. {{ chance|percent }} chance that {{ "it wins" if count == 1 else "all of them win" }}.
+    Put the code in the booking code box on {{ sites[site] }}, and check every game before you bet.</p>
+  <div class="tools">
+    <button type="button"
+            onclick="var b=this,r=document.createRange(),s=getSelection();r.selectNodeContents(document.getElementById('bookcode'));s.removeAllRanges();s.addRange(r);document.execCommand('copy');b.textContent='Copied'">Copy code</button>
+    <a class="btn quiet" rel="noopener" target="_blank" href="https://wa.me/?text={{ ('My WAMPY Predict slip: ' ~ count ~ (' game' if count == 1 else ' games') ~ '. ' ~ sites[site] ~ ' code: ' ~ booked.code ~ '. Chances, not certainties. 18+ https://wampypredict.com.ng')|urlencode }}">Share on WhatsApp</a>
+  </div>
+</section>
+{% else %}
+<p class="sub">Tick games, choose your betting site, and get the code here.</p>
+{% endif %}
+
+<form class="card" method="get" action="/code">
+  <input type="hidden" name="site" value="{{ site }}">
+  <label for="day">Games from</label>
+  <select id="day" name="day">
+    {% for t in tabs %}
+    <option value="{{ t.id }}"{% if t.on %} selected{% endif %}>{{ t.full }} ({{ t.open }} open)</option>
+    {% endfor %}
+  </select>
+  <label>Total odds</label>
+  <div class="picks">
+    <label><input type="radio" name="odds" value=""{% if not odds %} checked{% endif %}>I'll choose</label>
+    {% for o in all_odds %}
+    <label><input type="radio" name="odds" value="{{ o }}"{% if o == odds %} checked{% endif %}>About {{ o }}</label>
+    {% endfor %}
+  </div>
+  <button class="quiet" type="submit">Show games</button>
+</form>
+
+<form method="post" action="/code#code"
+      onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Making your code…'">
+  <input type="hidden" name="day" value="{{ tab.id }}">
+  <input type="hidden" name="odds" value="{{ odds }}">
+  {% if slip %}
+  <h2>On your slip</h2>
+  {% for c in slip %}{{ choice(c) }}{% endfor %}
+  {% endif %}
+  {% if never %}
+  <p class="sub">Can't go in a code yet: {% for c in never %}{{ c.home }} v {{ c.away }}, {{ c.label }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>
+  {% endif %}
+  <h2>Strongest picks, {{ tab.full if tab.id != "week" else "next 7 days" }}</h2>
+  {% for c in best %}{{ choice(c) }}{% else %}
+  <p class="card">No more tested picks here. Choose another day above.</p>
+  {% endfor %}
+  <section class="card"{% if not booked %} id="code"{% endif %}>
+    <h3>Betting site</h3>
+    <div class="picks">
+      {% for id, name in sites.items() %}
+      <label><input type="radio" name="site" value="{{ id }}"{% if id == site %} checked{% endif %}>{{ name }}</label>
+      {% endfor %}
+    </div>
+    {% if error %}<p class="note" role="alert">{{ error }}</p>{% endif %}
+    {% if note %}<p class="note">{{ note }}</p>{% endif %}
+    {% if odds and count and not booked and not error %}<p class="sub">We ticked {{ count }} {{ "game" if count == 1 else "games" }} for about {{ odds }} odds: {{ chance|percent }} chance that {{ "it wins" if count == 1 else "all of them win" }}. Change any tick you like.</p>{% endif %}
+    <p class="sub">Every game you add makes the slip more likely to lose. A code can take up to a minute.</p>
+    <button type="submit">Get booking code</button>
+  </section>
+</form>
+{% endblock %}

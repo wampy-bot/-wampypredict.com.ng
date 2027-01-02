@@ -41,9 +41,9 @@ MAX_PAGE = 200
 MAX_IDEAS_PER_PASS = 30
 LIST_DAYS = 7                      # ended passes stay on the owner's list this long
 SLIP_POSTS = frozenset({"/slip/add", "/slip/pin", "/slip/odds", "/slip/remove", "/slip/clear",
-                        "/slip/filters", "/slip/code", "/quick/save", "/builder/add",
+                        "/slip/filters", "/quick/save", "/builder/add",
                         "/tools/join", "/tools/stake"})      # these touch only the visitor's own file
-TESTER_POSTS = frozenset({"/login", "/ideas"}) | SLIP_POSTS
+TESTER_POSTS = frozenset({"/login", "/ideas", "/code"}) | SLIP_POSTS
 VISITOR_COOKIE = "fpred_visitor"
 SAVING_OFF = ("With a tester pass you can look at everything and build your own slip, but saving "
               "is off here: these are the owner's records. If something should work differently, "

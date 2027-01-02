@@ -1,4 +1,4 @@
-"""Quick slip, the Tools page and the same-match builder (spec 10.6).
+"""Quick slip, booking codes, the Tools page and the same-match builder (spec 10.6).
 
 ``add_routes`` hangs these pages on the app; ``ctx`` carries the helpers ``create_app`` already
 has (PIN check, this week's fixtures, the owner's database, today's chances for slip lines).
@@ -6,6 +6,7 @@ has (PIN check, this week's fixtures, the owner's database, today's chances for 
 
 from __future__ import annotations
 
+import math
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -13,9 +14,11 @@ from types import SimpleNamespace
 from urllib.parse import parse_qs
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
 from fpred import calc
+from fpred.booking import SITES, BookingError, market_of
 from fpred.db import owner as store
 from fpred.db.connection import connect
 from fpred.evaluate.report import BEATS
@@ -32,9 +35,13 @@ from fpred.quick import (
 )
 from fpred.slip import Pick, match_slip_text, slip_total, sort_slip, split_slip
 from fpred.sources.base import SourceError
+from fpred.top import day_best
 from fpred.value import judge_value
+from fpred.web import guests
 
 MAX_PARTS = 4
+CODE_ODDS = ("2", "5", "10", "20")   # the total odds a visitor can ask for
+CODE_LIST = 20                       # strongest picks offered for a code
 MAX_JOIN_TEXT = 8000
 TOOLS = (
     ("Slips", (
@@ -188,6 +195,117 @@ def add_routes(app: FastAPI, ctx: SimpleNamespace) -> None:
                 store.add_pick(conn, c.competition, c.match_date, c.kickoff_utc, c.home, c.away,
                                c.key, c.label)
         return go("/slip")
+
+    # --- Booking code --------------------------------------------------------------------
+
+    def code_options(rows: list[dict]) -> tuple[list[Candidate], list[Candidate], list[Candidate]]:
+        """What can be ticked: the slip's selections and the strongest picks of ``rows``; then the
+        slip's selections that no code can be made for."""
+        prices = ctx.book_odds()
+        with ctx.slip_db() as conn:
+            stored, filters = store.picks(conn), store.load_filters(conn)
+        kickoffs = {r["item_id"]: r["kickoff_utc"] for r in stored}
+        slip = [Candidate(p.competition, p.match_date, kickoffs[p.item_id], p.home, p.away, "",
+                          p.key, p.label, p.chance, p.verdict, p.little_data,
+                          p.book_odds or prices.get((p.competition, p.match_date, p.home, p.away),
+                                                    {}).get(p.key))
+                for p, _ in sort_slip(ctx.todays_picks(stored), filters).kept
+                if p.chance is not None]
+        games = []
+        for r in rows:
+            if r["started"]:
+                continue
+            try:
+                games.append((r, ctx.predictors[r["competition"]].predict(
+                    r["home_team"], r["away_team"], ctx.today())))
+            except ValueError:
+                continue
+        starts = {(r["competition"], r["match_date"], r["home_team"], r["away_team"]):
+                  r["kickoff_utc"] for r, _ in games}
+        best = []
+        for p in day_best(games, n=CODE_LIST):
+            match = (p.competition, p.match_date, p.home, p.away)
+            best.append(Candidate(p.competition, p.match_date, starts[match], p.home, p.away, "",
+                                  p.key, p.label, p.chance, BEATS,
+                                  odds=prices.get(match, {}).get(p.key)))
+        on_slip = {(c.match, c.key) for c in slip}
+        return ([c for c in slip if market_of(c.key)],
+                [c for c in best if (c.match, c.key) not in on_slip],
+                [c for c in slip if not market_of(c.key)])
+
+    def tick_id(c: Candidate) -> str:
+        return "|".join((*c.match, c.key))
+
+    def code_page(rows: list[dict], get, ticked: list[str] | None = None) -> Response:
+        """``ticked`` is None until the visitor asks for a code."""
+        tabs, tab, day_rows = ctx.select_day(rows, get("day"))
+        if not get("day") and not tab["open"]:
+            tabs, tab, day_rows = ctx.select_day(rows, "week")
+        odds = get("odds") if get("odds") in CODE_ODDS else ""
+        site = get("site") if get("site") in SITES else next(iter(SITES))
+        slip, best, never = code_options(day_rows)
+        booked, error, note, chosen = None, None, None, []
+        if ticked is not None:
+            chosen = [c for c in (*slip, *best) if tick_id(c) in ticked]
+            try:
+                if len(chosen) < len(set(ticked)):
+                    raise BookingError("A game you ticked has started or changed. Check your "
+                                       "ticks, then tap the button again.")
+                viewer, _ = guests.seen.get()
+                booked = ctx.booker.make(chosen, site, viewer.visitor if viewer else "",
+                                         ctx.today().isoformat())
+            except BookingError as exc:
+                error = str(exc)
+                chosen = [c for c in chosen if c not in exc.missing]
+        elif odds:
+            total = 1.0
+            for c in best:
+                if total >= float(odds):
+                    break
+                chosen.append(c)
+                total *= c.odds or 1 / c.chance
+            if total < float(odds):
+                note = f"These games only reach about {total:.1f} odds. Try the whole week."
+        else:
+            seen = set()
+            for c in slip:                      # a code takes one selection from each match
+                if c.match not in seen:
+                    seen.add(c.match)
+                    chosen.append(c)
+        times = {(r["competition"], r["match_date"], r["home_team"], r["away_team"]): r["time"]
+                 for r in rows}
+        return page("code.html", nav="code", tabs=tabs, tab=tab, odds=odds, all_odds=CODE_ODDS,
+                    site=site, sites=SITES, slip=slip, best=best, never=never, tick_id=tick_id,
+                    ticks={tick_id(c) for c in chosen}, count=len(chosen), times=times,
+                    chance=math.prod(c.chance for c in chosen), booked=booked, error=error,
+                    note=note)
+
+    @app.get("/code")
+    def code(request: Request) -> Response:
+        if not ctx.signed_in(request):
+            return go("/login")
+        if ctx.booker is None:
+            return message(404, "Booking code", "Booking codes are not switched on.")
+        try:
+            rows, _ = ctx.week()
+        except SourceError:
+            return message(200, "Booking code", ctx.no_fixtures)
+        return code_page(rows, request.query_params.get)
+
+    @app.post("/code")
+    async def code_make(request: Request) -> Response:
+        if not ctx.signed_in(request):
+            return go("/login")
+        if ctx.booker is None:
+            return message(404, "Booking code", "Booking codes are not switched on.")
+        form = await lists_of(request)
+        try:
+            rows, _ = await run_in_threadpool(ctx.week)
+        except SourceError:
+            return message(503, "Booking code", ctx.no_fixtures)
+        # in a thread: making a code waits for another site
+        return await run_in_threadpool(code_page, rows, lambda name: form.get(name, [""])[0],
+                                       form.get("pick", []))
 
     # --- Tools ---------------------------------------------------------------------------
 

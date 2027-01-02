@@ -85,28 +85,7 @@
   </div>
 </section>
 {% endfor %}
-{% if can_book %}
-<section class="card" id="code">
-  <h3>Booking code</h3>
-  {% if booked %}
-  <p><code class="pass" id="bookcode">{{ booked.code }}</code></p>
-  <p class="sub">For {{ site }}{% if booked.odds %}, odds {{ booked.odds }} when it was made{% endif %}.
-    Put it in the booking code box there, and check every game before you bet.</p>
-  <div class="tools">
-    <button type="button"
-            onclick="var b=this,r=document.createRange(),s=getSelection();r.selectNodeContents(document.getElementById('bookcode'));s.removeAllRanges();s.addRange(r);document.execCommand('copy');b.textContent='Copied'">Copy code</button>
-    <a class="btn quiet" rel="noopener" target="_blank" href="https://wa.me/?text={{ ('My WAMPY Predict slip: ' ~ slip.kept|length ~ (' game' if slip.kept|length == 1 else ' games') ~ '. ' ~ site ~ ' code: ' ~ booked.code ~ '. Chances, not certainties. 18+ https://wampypredict.com.ng')|urlencode }}">Share on WhatsApp</a>
-  </div>
-  {% else %}
-  {% if code_error %}<p class="note" role="alert">{{ code_error }}</p>{% endif %}
-  <p class="sub">Turn this slip into a {{ site }} code. It can take up to a minute.</p>
-  <form method="post" action="/slip/code#code"
-        onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Making your code…'">
-    <button type="submit">Get booking code</button>
-  </form>
-  {% endif %}
-</section>
-{% endif %}
+{% if can_book %}<p><a class="btn" href="/code">{{ icon("slip") }}Get booking code</a></p>{% endif %}
 <section class="card">
   <h3>Copy</h3>
   <textarea id="copy" rows="{{ slip.kept|length + 1 }}" readonly>{% for p, _ in slip.kept %}{{ match_name(p) }}: {{ p.label }}

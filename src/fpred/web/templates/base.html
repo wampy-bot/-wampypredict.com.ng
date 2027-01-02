@@ -477,8 +477,8 @@ afford to lose.</footer>
 </main>
 {% if slip_count is defined %}
 <nav class="tabbar" aria-label="Menu"><div class="in">
-  {% for id, href, text in (("games", "/", "Games"), ("leagues", "/leagues", "Leagues"), ("quick", "/quick", "Quick slip"), ("tools", "/tools", "Tools"), ("report", "/report", "Report")) %}
-  <a href="{{ href }}"{% if nav == id %} aria-current="page"{% endif %}>{{ icon(id) }}{{ text }}</a>
+  {% for id, href, text in (("games", "/", "Games"), ("leagues", "/leagues", "Leagues"), ("quick", "/quick", "Quick slip"), ("code", "/code", "Code"), ("tools", "/tools", "Tools"), ("report", "/report", "Report")) %}
+  {% if id != "code" or can_book %}<a href="{{ href }}"{% if nav == id %} aria-current="page"{% endif %}>{{ icon("slip" if id == "code" else id) }}{{ text }}</a>{% endif %}
   {% endfor %}
 </div></nav>
 {% endif %}

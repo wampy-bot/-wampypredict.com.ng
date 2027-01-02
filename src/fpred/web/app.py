@@ -30,7 +30,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup, escape
 
-from fpred.booking import SITE_NAME, Booker, BookingError
+from fpred.booking import Booker
 from fpred.db import owner as store
 from fpred.evaluate.report import BEATS, NOT_YET
 from fpred.heartbeat import last_good_run, missed_run
@@ -255,6 +255,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                 left=f"{day:%a} {day.day} {day:%b} {day:%Y}", right="Chances, not certainties"))
             with owner() as conn:
                 context["source_warnings"] = store.get_setting(conn, "source_warnings")
+            context["can_book"] = booker is not None
             with slip_db() as conn:
                 context["slip_count"] = len(store.picks(conn))
             if heartbeat is not None:
@@ -643,7 +644,10 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
                 verdict=verdict, little_data=little, kicked_off=kicked))
         return picks
 
-    def show_slip(status: int = 200, code_error: str | None = None) -> Response:
+    @app.get("/slip")
+    def slip_page(request: Request) -> Response:
+        if not signed_in(request):
+            return go("/login")
         with slip_db() as conn:
             rows, filters = store.picks(conn), store.load_filters(conn)
         slip = sort_slip(todays_picks(rows), filters)
@@ -655,34 +659,10 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         values: dict[int, Value] = {
             p.item_id: judge_value(p.chance, p.book_odds, p.verdict)
             for p in kept if p.book_odds is not None and p.chance is not None}
-        return page("slip.html", status, nav="slip", slip=slip, can_book=booker is not None,
-                    booked=booker.made(kept) if booker and kept else None, site=SITE_NAME,
-                    code_error=code_error, total=total, one_in=one_in,
+        return page("slip.html", nav="slip", slip=slip, total=total, one_in=one_in,
                     filters=filters, warnings=slip_warnings(total), likely_to_lose=LIKELY_TO_LOSE,
                     levels=LEVELS, book_total=math.prod(typed) if typed else None,
                     book_complete=len(typed) == len(kept), values=values)
-
-    @app.get("/slip")
-    def slip_page(request: Request) -> Response:
-        return show_slip() if signed_in(request) else go("/login")
-
-    @app.post("/slip/code")
-    def slip_code(request: Request) -> Response:      # not async: it waits for another site
-        if not signed_in(request):
-            return go("/login")
-        if booker is None:
-            return message(404, "Slip", "Booking codes are not switched on.")
-        with slip_db() as conn:
-            rows, filters = store.picks(conn), store.load_filters(conn)
-        kept = [p for p, _ in sort_slip(todays_picks(rows), filters).kept]
-        kickoffs = {r["item_id"]: r["kickoff_utc"] for r in rows}
-        viewer, _ = guests.seen.get()
-        try:
-            booker.make(kept, [kickoffs[p.item_id] for p in kept],
-                        viewer.visitor if viewer else "", today().isoformat())
-        except BookingError as exc:
-            return show_slip(200, str(exc))
-        return go("/slip#code")
 
     @app.post("/slip/add")
     async def slip_add(request: Request) -> Response:
@@ -896,7 +876,7 @@ def create_app(*, predictors: Mapping[str, PredictsMatches],
         page=page, signed_in=signed_in, go=go, message=message, week=week, slip_db=slip_db,
         select_day=select_day, find_fixture=find_fixture, todays_picks=todays_picks,
         line_of=line_of, predictors=predictors, today=today, now=now, book_odds=book_odds,
-        football_db=football_db, match_path=_match_path, no_fixtures=_NO_FIXTURES))
+        football_db=football_db, booker=booker, match_path=_match_path, no_fixtures=_NO_FIXTURES))
     leagues.add_routes(app, SimpleNamespace(
         page=page, signed_in=signed_in, go=go, message=message, week=week, owner=owner,
         predictors=predictors, today=today, match_path=_match_path, research=research,
